@@ -5,3 +5,4 @@ __pycache__/
 node_modules/
 /website/.vitepress/dist/
 /website/.vitepress/cache/
+.plan/

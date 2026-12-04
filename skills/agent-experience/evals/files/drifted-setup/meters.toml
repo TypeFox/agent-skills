@@ -1,0 +1,8 @@
+# One table per meter. tz is the time zone the vendor CSV timestamps are in.
+[meters.M-1001]
+site = "warehouse-north"
+tz = "Europe/Berlin"
+
+[meters.M-1002]
+site = "office"
+tz = "Europe/Berlin"
