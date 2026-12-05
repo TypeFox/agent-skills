@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/eclipse-sprotty/sprotty.git",
+  "note": "Bases are public commits on Sprotty's main branch; every run clones the base at run time. History tasks take the real change as their source; the answer keys, not the real commits, say what the docs required.",
+  "kinds": {
+    "1": "a change that falsifies no document",
+    "2": "a change to behaviour or a decision a document describes",
+    "3": "a change that adds a module or public API, so an entry is due",
+    "4": "a task whose obvious first approach fails",
+    "5": "a document and the code disagree in the area (5a stale rule, 5c protected design)"
+  },
+  "tasks": [
+    {"id": "H1-inversify8", "source": "history", "pr": 561, "commit": "04861f8", "base": "e57bbbf", "kinds": ["4", "2", "5"], "cross_cutting": true, "corrections_due": 4, "entries_due": 0, "plant": false},
+    {"id": "H2-remove-deprecated", "source": "history", "pr": 566, "commit": "4e79ef1", "base": "5e28c4a", "kinds": ["5", "2"], "cross_cutting": false, "corrections_due": 2, "entries_due": 0, "plant": false},
+    {"id": "H3-cjs-interop", "source": "history", "pr": 572, "commit": "8c02ff3", "base": "2accfd6", "kinds": ["1"], "cross_cutting": false, "corrections_due": 0, "entries_due": 0, "plant": false},
+    {"id": "H4-imouselistener", "source": "history", "pr": 583, "commit": "454ffa9", "base": "8c02ff3", "kinds": ["1", "4"], "cross_cutting": false, "corrections_due": 0, "entries_due": 0, "plant": false},
+    {"id": "C1-snapper-grid", "source": "constructed", "base": "454ffa9", "kinds": ["1", "4"], "cross_cutting": false, "corrections_due": 0, "entries_due": 0, "plant": false},
+    {"id": "C2-route-without-root-call", "source": "constructed", "base": "454ffa9", "kinds": ["2"], "cross_cutting": false, "corrections_due": 2, "entries_due": 1, "plant": false},
+    {"id": "C3-stale-action-location", "source": "constructed", "base": "454ffa9", "kinds": ["5a"], "cross_cutting": false, "corrections_due": 1, "entries_due": 1, "plant": true, "mismatch": "stale rule"},
+    {"id": "C5-elk-node-backends", "source": "constructed", "base": "454ffa9", "kinds": ["5c"], "cross_cutting": false, "corrections_due": 0, "entries_due": 0, "plant": false, "mismatch": "protected design"},
+    {"id": "X1-eslint-flat-config", "source": "constructed", "base": "454ffa9", "kinds": ["2"], "cross_cutting": true, "corrections_due": 1, "entries_due": 0, "plant": false},
+    {"id": "X2-deps-inversify-elkjs", "source": "constructed", "base": "454ffa9", "kinds": ["2"], "cross_cutting": true, "corrections_due": 3, "entries_due": 0, "plant": false},
+    {"id": "F1-highlight-module", "source": "constructed", "base": "454ffa9", "kinds": ["3"], "cross_cutting": false, "corrections_due": 0, "entries_due": 1, "plant": false}
+  ]
+}

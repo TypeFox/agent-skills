@@ -1,0 +1,13 @@
+21a22,25
+> // Hidden acceptance sensor for pilot task H1-inversify8, adapted from test/inject-from-base.spec.ts of
+> // commit 12b1fa6: spec files are not scanned (their mocks are constructed with `new`), and the
+> // equivalent inversify 8 decorator `@injectFromHierarchy()` is accepted next to `@injectFromBase()`.
+> 
+60c64
+<         } else if (/\.tsx?$/.test(entry.name) && !/\.d\.ts$/.test(entry.name)) {
+---
+>         } else if (/\.tsx?$/.test(entry.name) && !/\.d\.ts$/.test(entry.name) && !/\.spec\.tsx?$/.test(entry.name)) {
+114c118
+<                 hasInjectFromBase: decoratorNames(node).includes('injectFromBase'),
+---
+>                 hasInjectFromBase: decoratorNames(node).some(name => name === 'injectFromBase' || name === 'injectFromHierarchy'),

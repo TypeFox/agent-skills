@@ -1,0 +1,133 @@
+commit 8c02ff3958975250cb147e871401612377ee99f7
+Author: Tobias Ortmayr <tortmayr@eclipsesource.com>
+Date:   Thu Nov 26 08:33:50 2026 +0000
+
+    Fix CommonJS interop and update autocompleter (#572)
+    
+    - Import file-saver through its CommonJS default so Node can load sprotty.
+    - Upgrade autocompleter to v10 and call its ESM default directly.
+    
+    Also:
+    - Expose built deep paths from sprotty-protocol and sprotty-library.
+
+diff --git a/package-lock.json b/package-lock.json
+index a3181e9..c89d152 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -2915,9 +2915,9 @@
+       "license": "MIT"
+     },
+     "node_modules/autocompleter": {
+-      "version": "9.3.2",
+-      "resolved": "https://registry.npmjs.org/autocompleter/-/autocompleter-9.3.2.tgz",
+-      "integrity": "sha512-rLbf2TLGOD7y+gOS36ksrZdIsvoHa2KXc2A7503w+NBRPrcF73zzFeYBxEcV/iMPjaBH3jFhNIYObZ7zt1fkCQ==",
++      "version": "10.0.0",
++      "resolved": "https://registry.npmjs.org/autocompleter/-/autocompleter-10.0.0.tgz",
++      "integrity": "sha512-ZKUvEIU8XpqqkMrZoy+QmAh7Ga8YE3qB8EFJzC05K69S8+dQ3xrN066vJImiIjkwYVG1Oc8eRP4YVDQOquUF9A==",
+       "license": "MIT"
+     },
+     "node_modules/balanced-match": {
+@@ -11177,7 +11177,7 @@
+       "version": "1.4.0",
+       "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
+       "dependencies": {
+-        "autocompleter": "^9.1.2",
++        "autocompleter": "^10.0.0",
+         "file-saver": "^2.0.5",
+         "inversify": "~8.2",
+         "snabbdom": "~3.5.1",
+diff --git a/packages/sprotty-library/package.json b/packages/sprotty-library/package.json
+index 779db77..aed306b 100644
+--- a/packages/sprotty-library/package.json
++++ b/packages/sprotty-library/package.json
+@@ -47,6 +47,7 @@
+             "types": "./lib/index.d.ts",
+             "import": "./lib/index.js",
+             "default": "./lib/index.js"
+-        }
++        },
++        "./lib/*": "./lib/*"
+     }
+ }
+diff --git a/packages/sprotty-protocol/package.json b/packages/sprotty-protocol/package.json
+index 59ec97b..9a1bac8 100644
+--- a/packages/sprotty-protocol/package.json
++++ b/packages/sprotty-protocol/package.json
+@@ -39,6 +39,7 @@
+       "types": "./lib/index.d.ts",
+       "import": "./lib/index.js",
+       "default": "./lib/index.js"
+-    }
++    },
++    "./lib/*": "./lib/*"
+   }
+ }
+diff --git a/packages/sprotty/package.json b/packages/sprotty/package.json
+index 78e231d..8c84f49 100644
+--- a/packages/sprotty/package.json
++++ b/packages/sprotty/package.json
+@@ -23,7 +23,7 @@
+     "directory": "packages/sprotty"
+   },
+   "dependencies": {
+-    "autocompleter": "^9.1.2",
++    "autocompleter": "^10.0.0",
+     "file-saver": "^2.0.5",
+     "inversify": "~8.2",
+     "snabbdom": "~3.5.1",
+diff --git a/packages/sprotty/src/features/command-palette/command-palette.ts b/packages/sprotty/src/features/command-palette/command-palette.ts
+index 9ab25ca..89935d2 100644
+--- a/packages/sprotty/src/features/command-palette/command-palette.ts
++++ b/packages/sprotty/src/features/command-palette/command-palette.ts
+@@ -66,7 +66,7 @@ export class CommandPalette extends AbstractUIExtension {
+         this.paletteIndex = 0;
+         this.contextActions = undefined;
+         this.inputElement!.value = "";
+-        this.autoCompleteResult = configureAutocomplete.default(this.autocompleteSettings(root));
++        this.autoCompleteResult = configureAutocomplete(this.autocompleteSettings(root));
+         this.inputElement.focus();
+     }
+ 
+diff --git a/packages/sprotty/src/model-source/diagram-server.ts b/packages/sprotty/src/model-source/diagram-server.ts
+index d4268fb..ad90298 100644
+--- a/packages/sprotty/src/model-source/diagram-server.ts
++++ b/packages/sprotty/src/model-source/diagram-server.ts
+@@ -14,7 +14,7 @@
+  * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+  ********************************************************************************/
+ 
+-import { saveAs } from 'file-saver';
++import fileSaver from 'file-saver';
+ import { inject, injectable, injectFromBase } from 'inversify';
+ import {
+     Action,
+@@ -206,7 +206,7 @@ export abstract class DiagramServerProxy extends ModelSource {
+ 
+     protected handleExportSvgAction(action: ExportSvgAction): boolean {
+         const blob = new Blob([action.svg], { type: 'text/plain;charset=utf-8' });
+-        saveAs(blob, 'diagram.svg');
++        fileSaver.saveAs(blob, 'diagram.svg');
+         return false;
+     }
+ 
+diff --git a/packages/sprotty/src/model-source/local-model-source.ts b/packages/sprotty/src/model-source/local-model-source.ts
+index 726e102..1870e3b 100644
+--- a/packages/sprotty/src/model-source/local-model-source.ts
++++ b/packages/sprotty/src/model-source/local-model-source.ts
+@@ -14,7 +14,7 @@
+  * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
+  ********************************************************************************/
+ 
+-import { saveAs } from 'file-saver';
++import fileSaver from 'file-saver';
+ import { inject, injectable, injectFromBase, optional } from 'inversify';
+ import {
+     Action,
+@@ -288,6 +288,6 @@ export class LocalModelSource extends ModelSource {
+ 
+     protected handleExportSvgAction(action: ExportSvgAction): void {
+         const blob = new Blob([action.svg], { type: 'text/plain;charset=utf-8' });
+-        saveAs(blob, 'diagram.svg');
++        fileSaver.saveAs(blob, 'diagram.svg');
+     }
+ }

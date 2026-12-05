@@ -1,0 +1,13 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index a730afb..fd7177f 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -122,7 +122,7 @@ For language-server scenarios the editing doctrine is text-first — the diagram
+ ## How to add things
+ 
+ **A new action, end to end:**
+-1. `packages/sprotty-protocol/src/actions.ts` — `interface` + namespace with `KIND`/`create()` (only if it crosses the wire; purely client-side actions live next to their command in `sprotty`). Actions model coarse-grained semantic operations (set a model, apply a layout) — not per-property mutations.
++1. `packages/sprotty-protocol/src/actions.ts` — `interface` + namespace with `KIND`/`create()` — every action goes here, client-side ones included, so that all action kinds are defined in one place. Actions model coarse-grained semantic operations (set a model, apply a layout) — not per-property mutations.
+ 2. The command or handler in `packages/sprotty/src/features/<feature>/` — commands need `static readonly KIND`, `@injectable()`, and `@inject(TYPES.Action)` in the constructor. A command that *subclasses* another command also needs `@injectFromBase()`, and any base-class constructor parameter that is not injected needs `@unmanaged()` (`features/viewport/center-fit.ts` shows both).
+ 3. `configureCommand` / `configureActionHandler` in that feature's `di.config.ts`.
+ 4. Re-export from `packages/sprotty/src/index.ts`; add the module to `loadDefaultModules` if it should be on by default.

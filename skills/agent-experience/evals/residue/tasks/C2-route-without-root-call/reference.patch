@@ -1,0 +1,318 @@
+diff --git a/docs/design-docs/edge-routing.md b/docs/design-docs/edge-routing.md
+index a3d267f..97bc57b 100644
+--- a/docs/design-docs/edge-routing.md
++++ b/docs/design-docs/edge-routing.md
+@@ -16,7 +16,7 @@ Alternatives weighed in #208:
+ 2. **An `IVNodePostprocessor` computing intersections after the fact** — rejected: "it would have to run the registered routers again ... which is inefficient, and then it would have to fiddle around with the path on SVG level, which seems a bit off."
+ 3. **Parent-view pre-computation** — the parent view (e.g. `SGraphView`) computes all routes once via `EdgeRouterRegistry.routeAllChildren()` and passes them down to child views through view `args` (`IViewArgs`, `edgeRouting`). Chosen.
+ 
+-Consequences: custom graph root views **must** call `routeAllChildren` and pass the result via args, or edge views fall back to routing in isolation; analysis over the complete route set became possible through `IEdgeRoutePostprocessor`, which is where intersection detection (`IntersectionFinder`, #226) and junction dots (`JunctionFinder`, [#434](https://github.com/eclipse-sprotty/sprotty/pull/434)) plug in. Both ship as modules that are deliberately **not** in `loadDefaultModules` — opt-in by maintainer decision (2026-08-25).
++Consequences: a root view that calls `routeAllChildren` hands the routes down via args; a root view that does not gets the same routing computed on demand by `EdgeRouterRegistry.route`, once per rendering pass; analysis over the complete route set became possible through `IEdgeRoutePostprocessor`, which is where intersection detection (`IntersectionFinder`, #226) and junction dots (`JunctionFinder`, [#434](https://github.com/eclipse-sprotty/sprotty/pull/434)) plug in. Both ship as modules that are deliberately **not** in `loadDefaultModules` — opt-in by maintainer decision (2026-08-25).
+ 
+ ## Multi-edge routers ([#246](https://github.com/eclipse-sprotty/sprotty/issues/246) → [#247](https://github.com/eclipse-sprotty/sprotty/pull/247))
+ 
+@@ -29,7 +29,7 @@ Contributed as "preliminary support for cubic Bézier curve edges" with interact
+ ## Invariants
+ 
+ - `edgeIntersectionModule` and `edgeJunctionModule` stay out of `loadDefaultModules` — enforced by `packages/sprotty/src/lib/modules.spec.ts`.
+-- A root view that renders edges calls `EdgeRouterRegistry.routeAllChildren` and passes the result as the `edgeRouting` view arg (`SGraphView` does); without it, edge views route in isolation and route postprocessors never see the full set — no sensor; judgment when adding or changing root views.
++- In every rendering pass, edge views get routes computed for all edges of the diagram, and the route postprocessors see that full set exactly once — through the `edgeRouting` view arg when the root view passes it (`SGraphView` does), otherwise computed on demand by `EdgeRouterRegistry.route` and discarded in its `postUpdate` — enforced by `packages/sprotty/src/features/routing/routing.spec.tsx`.
+ 
+ ## Amendments
+ 
+diff --git a/docs/product-specs/edge-routing.md b/docs/product-specs/edge-routing.md
+index 7ab091b..7bd0352 100644
+--- a/docs/product-specs/edge-routing.md
++++ b/docs/product-specs/edge-routing.md
+@@ -10,6 +10,7 @@
+ - Edge views outside the visible viewport are skipped during normal rendering but always rendered in the hidden context — enforced by `packages/sprotty/src/features/routing/views.spec.ts`.
+ - Connectable elements expose their incoming and outgoing edges via the model index, and route bounds are computable in absolute coordinates — enforced by `packages/sprotty/src/features/routing/model.spec.ts`.
+ - With `edgeIntersectionModule` loaded, crossings between straight polyline segments are detected (the basis for line jumps/gaps) — enforced by `packages/sprotty/src/features/edge-intersection/intersection-finder.spec.ts`.
++- Route postprocessors (intersections, junctions) see the routes of all edges of the diagram once per rendering pass, whether or not the root view passes them as the `edgeRouting` view arg — custom root views need not call `EdgeRouterRegistry.routeAllChildren` — enforced by `packages/sprotty/src/features/routing/routing.spec.tsx`.
+ 
+ ## Deliberately not promised
+ 
+diff --git a/packages/sprotty/src/features/routing/di.config.ts b/packages/sprotty/src/features/routing/di.config.ts
+index 488ce80..cf6e868 100644
+--- a/packages/sprotty/src/features/routing/di.config.ts
++++ b/packages/sprotty/src/features/routing/di.config.ts
+@@ -28,6 +28,10 @@ import { EdgeRouterRegistry } from "./routing.js";
+ 
+ const routingModule = new ContainerModule(({bind, isBound}) => {
+     bind(EdgeRouterRegistry).toSelf().inSingletonScope();
++    // the registry discards the routes it computed for a rendering pass after each update of a viewer
++    bind(TYPES.IVNodePostprocessor).toService(EdgeRouterRegistry);
++    bind(TYPES.HiddenVNodePostprocessor).toService(EdgeRouterRegistry);
++    bind(TYPES.PopupVNodePostprocessor).toService(EdgeRouterRegistry);
+ 
+     bind(AnchorComputerRegistry).toSelf().inSingletonScope();
+ 
+diff --git a/packages/sprotty/src/features/routing/routing.spec.tsx b/packages/sprotty/src/features/routing/routing.spec.tsx
+new file mode 100644
+index 0000000..3d43dd7
+--- /dev/null
++++ b/packages/sprotty/src/features/routing/routing.spec.tsx
+@@ -0,0 +1,168 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++/**
++ * @vitest-environment happy-dom
++ */
++
++/** @jsx svg */
++import { svg } from '../../lib/jsx.js';
++
++import { Container, injectable } from 'inversify';
++import { VNode } from 'snabbdom';
++import { beforeEach, describe, expect, it } from 'vitest';
++import defaultModule from '../../base/di.config.js';
++import { IModelFactory } from '../../base/model/smodel-factory.js';
++import { SParentElementImpl } from '../../base/model/smodel.js';
++import { TYPES } from '../../base/types.js';
++import { configureModelElement, IView, RenderingContext } from '../../base/views/view.js';
++import { ModelViewer } from '../../base/views/viewer.js';
++import { SEdgeImpl, SGraphImpl, SNodeImpl } from '../../graph/sgraph.js';
++import { JumpingPolylineEdgeView, SGraphView } from '../../graph/views.js';
++import { RectangularNode } from '../../lib/model.js';
++import { RectangularNodeView } from '../../lib/svg-views.js';
++import edgeIntersectionModule from '../edge-intersection/di.config.js';
++import routingModule from './di.config.js';
++import { EdgeRouting, IEdgeRoutePostprocessor } from './routing.js';
++
++/**
++ * A custom root view that renders its children without calling `EdgeRouterRegistry.routeAllChildren`.
++ */
++@injectable()
++class PlainGraphView implements IView {
++    render(model: Readonly<SGraphImpl>, context: RenderingContext): VNode {
++        return <svg class-plain-graph={true}>
++            <g>{context.renderChildren(model)}</g>
++        </svg>;
++    }
++}
++
++/**
++ * Records every application of the edge route postprocessors.
++ */
++@injectable()
++class RecordingRoutePostprocessor implements IEdgeRoutePostprocessor {
++    readonly calls: { routedIds: string[], parentId: string }[] = [];
++
++    apply(routing: EdgeRouting, parent: SParentElementImpl): void {
++        this.calls.push({ routedIds: Array.from(routing.routes.keys()).sort(), parentId: parent.id });
++    }
++}
++
++describe('EdgeRouterRegistry routing per rendering pass', () => {
++
++    beforeEach(() => {
++        document.body.innerHTML = '<div id="sprotty"></div>';
++    });
++
++    function setup(rootView: new (...args: any[]) => IView) {
++        const container = new Container();
++        container.load(defaultModule, routingModule, edgeIntersectionModule);
++        container.bind(RecordingRoutePostprocessor).toSelf().inSingletonScope();
++        container.bind(TYPES.IEdgeRoutePostprocessor).toService(RecordingRoutePostprocessor);
++        configureModelElement(container, 'graph', SGraphImpl, rootView);
++        configureModelElement(container, 'node', RectangularNode, RectangularNodeView);
++        configureModelElement(container, 'edge', SEdgeImpl, JumpingPolylineEdgeView);
++        return {
++            viewer: container.get(ModelViewer),
++            factory: container.get<IModelFactory>(TYPES.IModelFactory),
++            recorder: container.get(RecordingRoutePostprocessor)
++        };
++    }
++
++    /**
++     * A horizontal edge e1 at y = 100 and a vertical edge e2 at x = 150, crossing at (150, 100).
++     */
++    function createModel(factory: IModelFactory): SGraphImpl {
++        const graph = factory.createRoot({
++            id: 'graph', type: 'graph',
++            children: [
++                { id: 'n1', type: 'node', position: { x: 0, y: 90 }, size: { width: 20, height: 20 } },
++                { id: 'n2', type: 'node', position: { x: 300, y: 90 }, size: { width: 20, height: 20 } },
++                { id: 'n3', type: 'node', position: { x: 140, y: 0 }, size: { width: 20, height: 20 } },
++                { id: 'n4', type: 'node', position: { x: 140, y: 300 }, size: { width: 20, height: 20 } },
++                { id: 'e1', type: 'edge', sourceId: 'n1', targetId: 'n2' },
++                { id: 'e2', type: 'edge', sourceId: 'n3', targetId: 'n4' }
++            ]
++        } as any) as SGraphImpl;
++        graph.canvasBounds = { x: 0, y: 0, width: 1000, height: 1000 };
++        return graph;
++    }
++
++    function pathOf(edgeId: string): string {
++        const path = document.querySelector(`#sprotty_${edgeId} path`);
++        expect(path, `edge ${edgeId} is rendered`).not.toBeNull();
++        return path!.getAttribute('d')!;
++    }
++
++    function renderWith(rootView: new (...args: any[]) => IView): { e1: string, e2: string, calls: number } {
++        document.body.innerHTML = '<div id="sprotty"></div>';
++        const { viewer, factory, recorder } = setup(rootView);
++        viewer.update(createModel(factory));
++        return { e1: pathOf('e1'), e2: pathOf('e2'), calls: recorder.calls.length };
++    }
++
++    it('detects the crossing and draws a line jump although the root view does not call routeAllChildren', () => {
++        const { viewer, factory, recorder } = setup(PlainGraphView);
++        viewer.update(createModel(factory));
++
++        // the horizontal edge jumps over the vertical one, the vertical one has a gap
++        expect(pathOf('e1')).toContain(' A ');
++        expect(pathOf('e2').split('M').length - 1).toBe(2);
++
++        // the route postprocessors saw the full set of routes, once
++        expect(recorder.calls).toHaveLength(1);
++        expect(recorder.calls[0].routedIds).toEqual(['e1', 'e2']);
++    });
++
++    it('renders the same edges as SGraphView', () => {
++        const withSGraphView = renderWith(SGraphView);
++        const withPlainView = renderWith(PlainGraphView);
++        expect(withSGraphView.e1).toContain(' A ');
++        expect(withPlainView.e1).toEqual(withSGraphView.e1);
++        expect(withPlainView.e2).toEqual(withSGraphView.e2);
++    });
++
++    it('computes the routes once per render pass and recomputes them in the next pass', () => {
++        const { viewer, factory, recorder } = setup(PlainGraphView);
++        const graph = createModel(factory);
++        viewer.update(graph);
++        expect(recorder.calls).toHaveLength(1);
++        expect(pathOf('e1')).toContain(' A ');
++
++        // move the vertical edge out of the way: no crossing any more
++        (graph.index.getById('n3') as SNodeImpl).position = { x: 500, y: 0 };
++        (graph.index.getById('n4') as SNodeImpl).position = { x: 500, y: 300 };
++        viewer.update(graph);
++
++        expect(recorder.calls).toHaveLength(2);
++        expect(recorder.calls[1].routedIds).toEqual(['e1', 'e2']);
++        expect(pathOf('e1')).not.toContain(' A ');
++        expect(pathOf('e2')).toContain('510');
++    });
++
++    it('keeps SGraphView working and does not route twice', () => {
++        const { viewer, factory, recorder } = setup(SGraphView);
++        const graph = createModel(factory);
++        viewer.update(graph);
++        expect(pathOf('e1')).toContain(' A ');
++        expect(recorder.calls).toHaveLength(1);
++        expect(recorder.calls[0].routedIds).toEqual(['e1', 'e2']);
++
++        viewer.update(graph);
++        expect(recorder.calls).toHaveLength(2);
++    });
++});
+diff --git a/packages/sprotty/src/features/routing/routing.ts b/packages/sprotty/src/features/routing/routing.ts
+index 826ea6d..88e86f6 100644
+--- a/packages/sprotty/src/features/routing/routing.ts
++++ b/packages/sprotty/src/features/routing/routing.ts
+@@ -15,10 +15,12 @@
+  ********************************************************************************/
+ 
+ import { injectable, multiInject, optional } from "inversify";
++import { VNode } from "snabbdom";
+ import { Point } from "sprotty-protocol";
+-import { SParentElementImpl } from "../../base/model/smodel.js";
++import { SModelElementImpl, SModelRootImpl, SParentElementImpl } from "../../base/model/smodel.js";
+ import { TYPES } from "../../base/types.js";
+ import { findArgValue, IViewArgs } from "../../base/views/view.js";
++import { IVNodePostprocessor } from "../../base/views/vnode-postprocessor.js";
+ import { InstanceRegistry } from "../../utils/registry.js";
+ import { ResolvedHandleMove } from "../move/move.js";
+ import { SRoutingHandleImpl } from "../routing/model.js";
+@@ -151,12 +153,23 @@ export interface IEdgeRoutePostprocessor {
+     apply(routing: EdgeRouting, parent: SParentElementImpl): void;
+ }
+ 
++/**
++ * Registry of the edge routers, keyed by router kind. It also computes the routes of all edges of a
++ * diagram for rendering: either a parent view does it explicitly with `routeAllChildren` and passes
++ * the result to its child views as the `edgeRouting` view argument (as `SGraphView` does), or the
++ * registry does it on demand the first time an edge view asks for a route that the view arguments
++ * don't provide. The latter routing is kept for the current rendering pass only; the registry is
++ * bound as a `IVNodePostprocessor` so that it can discard it in `postUpdate`.
++ */
+ @injectable()
+-export class EdgeRouterRegistry extends InstanceRegistry<IEdgeRouter> {
++export class EdgeRouterRegistry extends InstanceRegistry<IEdgeRouter> implements IVNodePostprocessor {
+ 
+     @multiInject(TYPES.IEdgeRoutePostprocessor) @optional()
+     protected postProcessors: IEdgeRoutePostprocessor[];
+ 
++    /** Routings computed on demand during the current rendering pass, by model root. */
++    protected renderPassRoutings = new Map<SModelRootImpl, EdgeRouting>();
++
+     constructor(@multiInject(TYPES.IEdgeRouter) edgeRouters: IEdgeRouter[]) {
+         super();
+         edgeRouters.forEach(router => this.register(router.kind, router));
+@@ -228,12 +241,19 @@ export class EdgeRouterRegistry extends InstanceRegistry<IEdgeRouter> {
+ 
+     /**
+      * Computes or obtains the route of a single edge.
++     *
++     * If `args` are given, i.e. the caller is a view during rendering, the route is taken from the
++     * `edgeRouting` they contain. If they contain none, the routes of all edges of the edge's model root
++     * are computed with `routeAllChildren` – including the route postprocessors – once per rendering pass.
++     * Without `args`, the edge is routed in isolation.
+      * @param edge the edge to be routed
+-     * @param args arguments that may contain an `EdgeRouting` already
++     * @param args the view arguments, which may contain an `EdgeRouting` already
+      * @returns the route of the specified `edge`
+      */
+     route(edge: Readonly<SRoutableElementImpl>, args?: IViewArgs): RoutedPoint[] {
+-        const edgeRouting = findArgValue<EdgeRouting>(args, 'edgeRouting');
++        const edgeRouting = args !== undefined
++            ? findArgValue<EdgeRouting>(args, 'edgeRouting') ?? this.getRenderPassRouting(edge.root)
++            : undefined;
+         if (edgeRouting) {
+             const route = edgeRouting.get(edge.id);
+             if (route) {
+@@ -244,6 +264,29 @@ export class EdgeRouterRegistry extends InstanceRegistry<IEdgeRouter> {
+         return router.route(edge);
+     }
+ 
++    /**
++     * Returns the routing of all edges of `root` for the current rendering pass, computing it on first request.
++     */
++    protected getRenderPassRouting(root: SModelRootImpl): EdgeRouting {
++        let routing = this.renderPassRoutings.get(root);
++        if (routing === undefined) {
++            routing = this.routeAllChildren(root);
++            this.renderPassRoutings.set(root, routing);
++        }
++        return routing;
++    }
++
++    decorate(vnode: VNode, element: SModelElementImpl): VNode {
++        return vnode;
++    }
++
++    /**
++     * Discards the routings computed on demand, as the next rendering pass may see a changed model.
++     */
++    postUpdate(): void {
++        this.renderPassRoutings.clear();
++    }
++
+ }
+ 
+ /** Any object that contains a routing, such as an argument object passed to views for rendering. */

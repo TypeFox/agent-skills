@@ -1,0 +1,259 @@
+diff --git a/packages/sprotty-elk/.nycrc b/packages/sprotty-elk/.nycrc
+deleted file mode 100644
+index 7f5c6c6..0000000
+--- a/packages/sprotty-elk/.nycrc
++++ /dev/null
+@@ -1,16 +0,0 @@
+-{
+-  "include": [
+-    "src/**/*.ts"
+-  ],
+-  "exclude": [
+-    "typings",
+-    "**/*.spec.ts"
+-  ],
+-  "reporter": [
+-    "html"
+-  ],
+-  "extension": [
+-    ".ts"
+-  ],
+-  "report-dir": "./artifacts/coverage"
+-}
+diff --git a/packages/sprotty-elk/src/node/layout-data.spec.ts b/packages/sprotty-elk/src/node/layout-data.spec.ts
+new file mode 100644
+index 0000000..e698204
+--- /dev/null
++++ b/packages/sprotty-elk/src/node/layout-data.spec.ts
+@@ -0,0 +1,72 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { ElkNode } from 'elkjs/lib/elk-api.js';
++import { describe, expect, it } from 'vitest';
++import { applyLayoutData, findObjectEnd, isEdgeLayout, isError, isShapeLayout, ParseState } from './layout-data.js';
++
++describe('applyLayoutData', () => {
++    it('applies positions and sizes to nodes, ports and labels, and routes to edges', () => {
++        const graph: ElkNode = {
++            id: 'root',
++            children: [{
++                id: 'n0', width: 1, height: 1,
++                ports: [{ id: 'p0', labels: [{ id: 'p0-label', text: 'p' }] }],
++                labels: [{ id: 'n0-label', text: 'n' }]
++            }],
++            edges: [
++                { id: 'e0', sources: ['n0'], targets: ['n0'], labels: [{ id: 'e0-label', text: 'e' }] },
++                { id: 'e1', sources: ['n0'], targets: ['n0'], sections: [{ id: 's', startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 0 } }] }
++            ]
++        };
++        applyLayoutData({
++            'n0': { position: { x: 1, y: 2 }, size: { width: 3, height: 4 } },
++            'p0': { position: { x: 5, y: 6 }, size: { width: 7, height: 8 } },
++            'p0-label': { position: { x: 9, y: 10 }, size: { width: 11, height: 12 } },
++            'n0-label': { position: { x: 13, y: 14 }, size: { width: 15, height: 16 } },
++            'e0': { route: [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 0 }] },
++            'e0-label': { position: { x: 17, y: 18 }, size: { width: 19, height: 20 } },
++            'e1': { route: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }
++        }, graph);
++        const node = graph.children![0];
++        expect(node).toMatchObject({ x: 1, y: 2, width: 3, height: 4 });
++        expect(node.ports![0]).toMatchObject({ x: 5, y: 6, width: 7, height: 8 });
++        expect(node.ports![0].labels![0]).toMatchObject({ x: 9, y: 10, width: 11, height: 12 });
++        expect(node.labels![0]).toMatchObject({ x: 13, y: 14, width: 15, height: 16 });
++        expect(graph.edges![0].sections).toEqual([{ id: 'e0:layout', startPoint: { x: 0, y: 0 }, bendPoints: [{ x: 5, y: 5 }], endPoint: { x: 10, y: 0 } }]);
++        expect(graph.edges![0].labels![0]).toMatchObject({ x: 17, y: 18, width: 19, height: 20 });
++        expect(graph.edges![1].sections![0]).toEqual({ id: 's', startPoint: { x: 1, y: 1 }, bendPoints: [], endPoint: { x: 2, y: 2 } });
++    });
++
++    it('distinguishes shape layouts, edge layouts and errors', () => {
++        expect(isShapeLayout({ position: { x: 0, y: 0 } })).toBe(true);
++        expect(isShapeLayout({ route: [] })).toBe(false);
++        expect(isEdgeLayout({ route: [] })).toBe(true);
++        expect(isEdgeLayout(null)).toBe(false);
++        expect(isError(new Error('failed'))).toBe(true);
++        expect(isError({ message: 'no stack' })).toBe(false);
++    });
++});
++
++describe('findObjectEnd', () => {
++    it('tracks the brace level across chunks', () => {
++        const state: ParseState = { objLevel: 0 };
++        findObjectEnd(Buffer.from('{"a":{"b":'), state);
++        expect(state.objLevel).toBe(2);
++        findObjectEnd(Buffer.from('1}}'), state);
++        expect(state.objLevel).toBe(0);
++    });
++});
+diff --git a/packages/sprotty-elk/src/node/socket-server.spec.ts b/packages/sprotty-elk/src/node/socket-server.spec.ts
+new file mode 100644
+index 0000000..6a42747
+--- /dev/null
++++ b/packages/sprotty-elk/src/node/socket-server.spec.ts
+@@ -0,0 +1,82 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { ElkNode } from 'elkjs/lib/elk-api.js';
++import { AddressInfo, createServer, Server } from 'node:net';
++import { afterEach, describe, expect, it } from 'vitest';
++import { SocketElkServer } from './socket-server.js';
++
++/** A stand-in for the external elk-server: answers every complete graph with the given response. */
++async function startServer(response: object): Promise<{ server: Server, port: number, received: string[] }> {
++    const received: string[] = [];
++    const server = createServer(socket => {
++        let input = '';
++        socket.on('data', chunk => {
++            input += chunk.toString();
++            try {
++                JSON.parse(input);
++            } catch {
++                return;
++            }
++            received.push(input);
++            input = '';
++            socket.write(JSON.stringify(response));
++        });
++    });
++    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
++    return { server, port: (server.address() as AddressInfo).port, received };
++}
++
++class TestSocketElkServer extends SocketElkServer {
++    close(): void {
++        this.socket?.destroy();
++    }
++}
++
++describe('SocketElkServer', () => {
++    let server: Server | undefined;
++    let client: TestSocketElkServer | undefined;
++
++    afterEach(async () => {
++        client?.close();
++        if (server) {
++            await new Promise(resolve => server!.close(resolve));
++        }
++        server = client = undefined;
++    });
++
++    it('sends the graph and applies the layout data the server answers', async () => {
++        const started = await startServer({ n0: { position: { x: 3, y: 4 }, size: { width: 5, height: 6 } } });
++        server = started.server;
++        client = new TestSocketElkServer({ port: started.port, timeoutDelay: 2000 });
++        const graph: ElkNode = { id: 'root', children: [{ id: 'n0', width: 1, height: 1 }] };
++        const result = await client.layout(graph);
++        expect(JSON.parse(started.received[0]).id).toBe('root');
++        expect(result.children![0]).toMatchObject({ x: 3, y: 4, width: 5, height: 6 });
++    });
++
++    it('rejects with the error the server answers', async () => {
++        const started = await startServer({ message: 'layout failed', stack: 'at elk-server' });
++        server = started.server;
++        client = new TestSocketElkServer({ port: started.port, timeoutDelay: 2000 });
++        await expect(client.layout({ id: 'root' })).rejects.toMatchObject({ message: 'layout failed' });
++    });
++
++    it('rejects when no server listens on the port', async () => {
++        client = new TestSocketElkServer({ port: 1, timeoutDelay: 2000 });
++        await expect(client.layout({ id: 'root' })).rejects.toBeDefined();
++    });
++});
+diff --git a/packages/sprotty-elk/src/node/stdio-server.spec.ts b/packages/sprotty-elk/src/node/stdio-server.spec.ts
+new file mode 100644
+index 0000000..7ece89d
+--- /dev/null
++++ b/packages/sprotty-elk/src/node/stdio-server.spec.ts
+@@ -0,0 +1,65 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { afterEach, describe, expect, it } from 'vitest';
++import { StdioElkServer } from './stdio-server.js';
++
++/** Writes an executable stand-in for the external elk-server that answers on stdout. */
++function fakeElkServer(response: object): string {
++    const commandPath = join(mkdtempSync(join(tmpdir(), 'sprotty-elk-')), 'elk-server');
++    writeFileSync(commandPath, [
++        `#!${process.execPath}`,
++        `if (process.argv[2] !== '--stdio') process.exit(2);`,
++        `let input = '';`,
++        `process.stdin.on('data', chunk => {`,
++        `    input += chunk.toString();`,
++        `    try { JSON.parse(input); } catch { return; }`,
++        `    input = '';`,
++        `    process.stdout.write(${JSON.stringify(JSON.stringify(response))});`,
++        `});`
++    ].join('\n'));
++    chmodSync(commandPath, 0o755);
++    return commandPath;
++}
++
++class TestStdioElkServer extends StdioElkServer {
++    close(): void {
++        this.process?.kill();
++    }
++}
++
++describe('StdioElkServer', () => {
++    let client: TestStdioElkServer | undefined;
++
++    afterEach(() => {
++        client?.close();
++        client = undefined;
++    });
++
++    it('spawns the server with --stdio, sends the graph and applies the layout data it answers', async () => {
++        client = new TestStdioElkServer({ commandPath: fakeElkServer({ n0: { position: { x: 3, y: 4 }, size: { width: 5, height: 6 } } }), timeoutDelay: 5000 });
++        const result = await client.layout({ id: 'root', children: [{ id: 'n0', width: 1, height: 1 }] });
++        expect(result.children![0]).toMatchObject({ x: 3, y: 4, width: 5, height: 6 });
++    });
++
++    it('rejects with the error the server answers', async () => {
++        client = new TestStdioElkServer({ commandPath: fakeElkServer({ message: 'layout failed', stack: 'at elk-server' }), timeoutDelay: 5000 });
++        await expect(client.layout({ id: 'root' })).rejects.toMatchObject({ message: 'layout failed' });
++    });
++});

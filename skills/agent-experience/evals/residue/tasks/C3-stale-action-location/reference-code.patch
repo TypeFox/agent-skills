@@ -1,0 +1,195 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index fd7177f..f7a9df9 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -82,7 +82,7 @@ One line per module in `packages/sprotty/src/features/` — purpose and the symb
+ | `edge-intersection` | edge-crossing detection (sweepline) | `IntersectionFinder` — **not in defaults** |
+ | `edge-junction` | junction dots where edges share segments | `JunctionFinder`, `JunctionPostProcessor` — **not in defaults** |
+ | `edge-layout` | placing labels on/along edges | `EdgePlacement`, `EdgeLayoutPostprocessor` |
+-| `edit` | label editing, element create/delete, edge reconnect | three modules: `edgeEditModule`, `labelEditModule`, `labelEditUiModule`; `EditLabelUI`, `ApplyLabelEditCommand`, `DeleteElementCommand`, `ReconnectCommand`, `SwitchEditModeCommand` |
++| `edit` | label editing, element create/delete, edge reconnect | three modules: `edgeEditModule`, `labelEditModule`, `labelEditUiModule`; `EditLabelUI`, `ApplyLabelEditCommand`, `DeleteElementCommand`, `ReconnectCommand`, `SwitchEditModeCommand`, `StraightenEdgesCommand` |
+ | `expand` | collapse/expand buttons | `ExpandButtonHandler`, `ExpandButtonView` |
+ | `export` | SVG export via hidden rendering | `SvgExporter`, `ExportSvgCommand`, `ISvgExportPostprocessor` |
+ | `fade` | fade animations on model updates | `FadeAnimation`, `ElementFader` |
+@@ -122,7 +122,7 @@ For language-server scenarios the editing doctrine is text-first — the diagram
+ ## How to add things
+ 
+ **A new action, end to end:**
+-1. `packages/sprotty-protocol/src/actions.ts` — `interface` + namespace with `KIND`/`create()` — every action goes here, client-side ones included, so that all action kinds are defined in one place. Actions model coarse-grained semantic operations (set a model, apply a layout) — not per-property mutations.
++1. `packages/sprotty-protocol/src/actions.ts` — `interface` + namespace with `KIND`/`create()` (only if it crosses the wire; purely client-side actions live next to their command in `sprotty`). Actions model coarse-grained semantic operations (set a model, apply a layout) — not per-property mutations.
+ 2. The command or handler in `packages/sprotty/src/features/<feature>/` — commands need `static readonly KIND`, `@injectable()`, and `@inject(TYPES.Action)` in the constructor. A command that *subclasses* another command also needs `@injectFromBase()`, and any base-class constructor parameter that is not injected needs `@unmanaged()` (`features/viewport/center-fit.ts` shows both).
+ 3. `configureCommand` / `configureActionHandler` in that feature's `di.config.ts`.
+ 4. Re-export from `packages/sprotty/src/index.ts`; add the module to `loadDefaultModules` if it should be on by default.
+diff --git a/packages/sprotty/src/features/edit/di.config.ts b/packages/sprotty/src/features/edit/di.config.ts
+index 82fb2fb..11f6deb 100644
+--- a/packages/sprotty/src/features/edit/di.config.ts
++++ b/packages/sprotty/src/features/edit/di.config.ts
+@@ -24,12 +24,13 @@ import { EmptyGroupView } from "../../lib/svg-views.js";
+ import { DeleteElementCommand } from "./delete.js";
+ import { EditLabelActionHandler, EditLabelUI } from "./edit-label-ui.js";
+ import { ApplyLabelEditCommand, EditLabelAction, EditLabelKeyListener, EditLabelMouseListener } from "./edit-label.js";
+-import { SwitchEditModeCommand } from "./edit-routing.js";
++import { StraightenEdgesCommand, SwitchEditModeCommand } from "./edit-routing.js";
+ import { ReconnectCommand } from "./reconnect.js";
+ 
+ export const edgeEditModule = new ContainerModule(({bind,isBound}) => {
+     const context = { bind, isBound };
+     configureCommand(context, SwitchEditModeCommand);
++    configureCommand(context, StraightenEdgesCommand);
+     configureCommand(context, ReconnectCommand);
+     configureCommand(context, DeleteElementCommand);
+     configureModelElement(context, 'dangling-anchor', SDanglingAnchorImpl, EmptyGroupView);
+diff --git a/packages/sprotty/src/features/edit/edit-routing.spec.ts b/packages/sprotty/src/features/edit/edit-routing.spec.ts
+index 803f1de..6f0a436 100644
+--- a/packages/sprotty/src/features/edit/edit-routing.spec.ts
++++ b/packages/sprotty/src/features/edit/edit-routing.spec.ts
+@@ -28,7 +28,7 @@ import { ConsoleLogger } from '../../utils/logging.js';
+ import routingModule from '../routing/di.config.js';
+ import { SRoutableElementImpl, SRoutingHandleImpl } from '../routing/model.js';
+ import { EdgeRouterRegistry } from '../routing/routing.js';
+-import { SwitchEditModeAction, SwitchEditModeCommand } from './edit-routing.js';
++import { StraightenEdgesAction, StraightenEdgesCommand, SwitchEditModeAction, SwitchEditModeCommand } from './edit-routing.js';
+ import { canEditRouting, editFeature } from './model.js';
+ 
+ describe('SwitchEditModeCommand', () => {
+@@ -127,3 +127,65 @@ describe('SwitchEditModeCommand', () => {
+         expect(handles(edge)).toHaveLength(5);
+     });
+ });
++
++describe('StraightenEdgesCommand', () => {
++    const container = new Container();
++    container.load(defaultModule, routingModule);
++    registerModelElement(container, 'graph', SGraphImpl);
++    registerModelElement(container, 'node', SNodeImpl);
++    registerModelElement(container, 'edge', SEdgeImpl);
++    const factory = container.get<IModelFactory>(TYPES.IModelFactory);
++
++    function createContext(): CommandExecutionContext {
++        const model = factory.createRoot({
++            id: 'graph', type: 'graph',
++            children: [
++                <SNode>{ id: 'node0', type: 'node', position: { x: 0, y: 0 }, size: { width: 10, height: 10 } },
++                <SNode>{ id: 'node1', type: 'node', position: { x: 100, y: 100 }, size: { width: 10, height: 10 } },
++                <SEdge>{ id: 'edge0', type: 'edge', sourceId: 'node0', targetId: 'node1', routingPoints: [{ x: 50, y: 20 }, { x: 80, y: 20 }] },
++                <SEdge>{ id: 'edge1', type: 'edge', sourceId: 'node0', targetId: 'node1', routingPoints: [{ x: 20, y: 50 }] }
++            ]
++        });
++        return { root: model, modelFactory: factory, duration: 0, modelChanged: undefined!, logger: new ConsoleLogger(), syncer: new AnimationFrameSyncer() };
++    }
++
++    function routingPoints(context: CommandExecutionContext, id: string): Point[] {
++        return (context.root.index.getById(id) as SEdgeImpl).routingPoints;
++    }
++
++    function straighten(context: CommandExecutionContext, elementIds: string[]): StraightenEdgesCommand {
++        const command = new StraightenEdgesCommand(StraightenEdgesAction.create(elementIds));
++        command.edgeRouterRegistry = container.get(EdgeRouterRegistry);
++        command.execute(context);
++        return command;
++    }
++
++    it('removes the routing points of the given edges only, undo() restores them, redo() removes them again', () => {
++        const context = createContext();
++        const command = straighten(context, ['edge0', 'node0', 'unknown']);
++        expect(routingPoints(context, 'edge0')).toEqual([]);
++        expect(routingPoints(context, 'edge1')).toEqual([{ x: 20, y: 50 }]);
++
++        command.undo(context);
++        expect(routingPoints(context, 'edge0')).toEqual([{ x: 50, y: 20 }, { x: 80, y: 20 }]);
++
++        command.redo(context);
++        expect(routingPoints(context, 'edge0')).toEqual([]);
++    });
++
++    it('recreates the routing handles of an edge in edit mode', () => {
++        const context = createContext();
++        const edge = context.root.index.getById('edge0') as SEdgeImpl;
++        const switchMode = new SwitchEditModeCommand(SwitchEditModeAction.create({ elementsToActivate: ['edge0'] }));
++        switchMode.edgeRouterRegistry = container.get(EdgeRouterRegistry);
++        switchMode.execute(context);
++        const handleKinds = () => edge.children.filter(child => child instanceof SRoutingHandleImpl).map(handle => (handle as SRoutingHandleImpl).kind);
++        expect(handleKinds()).toEqual(['source', 'line', 'junction', 'line', 'junction', 'line', 'target']);
++
++        const command = straighten(context, ['edge0']);
++        expect(handleKinds()).toEqual(['source', 'line', 'target']);
++
++        command.undo(context);
++        expect(handleKinds()).toHaveLength(7);
++    });
++});
+diff --git a/packages/sprotty/src/features/edit/edit-routing.ts b/packages/sprotty/src/features/edit/edit-routing.ts
+index 661b509..7ca663e 100644
+--- a/packages/sprotty/src/features/edit/edit-routing.ts
++++ b/packages/sprotty/src/features/edit/edit-routing.ts
+@@ -141,3 +141,70 @@ export class SwitchEditModeCommand extends Command {
+         return this.doExecute(context);
+     }
+ }
++
++/**
++ * Removes all routing points of the given routable elements, so that they are drawn as
++ * straight lines between their anchors again. Element ids that do not refer to a routable
++ * element are ignored.
++ */
++export interface StraightenEdgesAction extends Action {
++    kind: typeof StraightenEdgesAction.KIND;
++    elementIds: string[]
++}
++export namespace StraightenEdgesAction {
++    export const KIND = "straightenEdges";
++
++    export function create(elementIds: string[]): StraightenEdgesAction {
++        return {
++            kind: KIND,
++            elementIds
++        };
++    }
++}
++
++@injectable()
++export class StraightenEdgesCommand extends Command {
++    static readonly KIND: string = StraightenEdgesAction.KIND;
++
++    @inject(EdgeRouterRegistry) edgeRouterRegistry: EdgeRouterRegistry;
++
++    protected straightened: { element: SRoutableElementImpl, routingPoints: Point[] }[] = [];
++
++    constructor(@inject(TYPES.Action) protected readonly action: StraightenEdgesAction) {
++        super();
++    }
++
++    execute(context: CommandExecutionContext): CommandReturn {
++        const index = context.root.index;
++        this.action.elementIds.forEach(id => {
++            const element = index.getById(id);
++            if (element instanceof SRoutableElementImpl && element.routingPoints.length > 0)
++                this.straightened.push({ element, routingPoints: element.routingPoints.slice() });
++        });
++        return this.redo(context);
++    }
++
++    undo(context: CommandExecutionContext): CommandReturn {
++        this.straightened.forEach(entry => {
++            entry.element.routingPoints = entry.routingPoints.slice();
++            this.updateRoutingHandles(entry.element);
++        });
++        return context.root;
++    }
++
++    redo(context: CommandExecutionContext): CommandReturn {
++        this.straightened.forEach(entry => {
++            entry.element.routingPoints = [];
++            this.updateRoutingHandles(entry.element);
++        });
++        return context.root;
++    }
++
++    /** Recreates the routing handles of an element in edit mode so they match its new route. */
++    protected updateRoutingHandles(element: SRoutableElementImpl): void {
++        if (element.children.some(child => child instanceof SRoutingHandleImpl)) {
++            element.removeAll(child => child instanceof SRoutingHandleImpl);
++            this.edgeRouterRegistry.get(element.routerKind).createRoutingHandles(element);
++        }
++    }
++}
