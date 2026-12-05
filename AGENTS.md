@@ -1,6 +1,6 @@
 # TypeFox Agent Skills
 
-A collection of general-purpose agent skills in the [agentskills.io](https://agentskills.io/) format, maintained by TypeFox. The skills are not tied to a specific project; a skill that is specific to one project belongs in that project's own repository, not here. The product is the Markdown skill definitions under `skills/`; the only build is the documentation website under `website/`. Scripts are Python 3.8+, stdlib-only; pytest is the only test dependency.
+A collection of general-purpose agent skills in the [agentskills.io](https://agentskills.io/) format, maintained by TypeFox. The skills are not tied to a specific project; a skill that is specific to one project belongs in that project's own repository, not here. The product is the Markdown skill definitions under `skills/`, and the npm packages under `packages/` that a skill hands to the repositories it works on. Two things build: the documentation website under `website/` and each package. Skill scripts are Python 3.8+, stdlib-only, with pytest as their only test dependency; packages are TypeScript without runtime dependencies.
 
 ## STOP — before running any skill evaluation
 
@@ -13,10 +13,15 @@ A session that already started with these files in context can still orchestrate
 ```sh
 pytest skills/agent-experience/scripts skills/write-like-me/scripts -q   # all script unit tests, <1s
 pytest skills/write-like-me/scripts -k NAME                              # single test by keyword
-python3 skills/agent-experience/scripts/check_docs.py --exclude 'skills/*/evals/*' .   # doc-freshness check, <1s
+node packages/check-agent-docs/src/cli.ts --exclude 'skills/*/evals/*' . # doc check, <1s, no install
+npm --prefix packages/check-agent-docs test                              # package unit tests (node:test), <1s, no install
+node --test --test-name-pattern NAME "packages/check-agent-docs/test/*.test.ts"   # single package test by name
+npm --prefix packages/check-agent-docs ci && npm --prefix packages/check-agent-docs run typecheck   # tsc over src/ and test/
 npm --prefix website ci && npm --prefix website run build                # documentation website build (a dead link fails it)
 npm --prefix website run dev                                             # live preview at http://localhost:5173/agent-skills/
 ```
+
+The doc check and the package tests run the TypeScript sources directly, which needs Node 22.18 or later.
 
 Script tests live next to their scripts as `skills/<name>/scripts/test_*.py`; `pytest skills` would also collect eval fixtures' own tests, so name the script directories explicitly.
 
@@ -26,6 +31,7 @@ Installing skills for end use is `npx skills add TypeFox/agent-skills` (see READ
 
 - `skills/<name>/` — one skill per folder: `SKILL.md` (frontmatter `name` matches the folder; `description` states when to trigger *and* when not to; the body carries the procedure and points to the reference that owns each piece of detail), `references/` for that detail, loaded on demand, `evals/evals.json` for eval definitions, optional `assets/`, `scripts/`, and `data/` (bundled data files the skill reads).
 - `skills/<name>-workspace/` — gitignored eval output, recreated by skill-evals runs.
+- `packages/<name>/` — an npm package that a target repository runs without the skill, in its verification command and in CI: `src/` (TypeScript), `test/*.test.ts` (node:test), `README.md` (it owns the list of checks and options), its own `package.json` and lock file. Today there is one, `check-agent-docs`, the doc check of agent-experience. Until that skill's text calls it, the skill still runs its predecessor `skills/agent-experience/scripts/check_docs.py`; change behaviour in the package only. `.github/workflows/packages.yml` type-checks, tests and builds it on every PR that touches `packages/`.
 - `data/write-like-me/` — the maintainers' AI-generated corpus behind write-like-me's bundled AI DB
 - `website/` — VitePress sources for [typefox.dev/agent-skills](https://typefox.dev/agent-skills/): hand-written usage guides, one page per skill at the website root (`website/<skill-name>.md`, so the URL is `typefox.dev/agent-skills/<skill-name>`), `index.md` as the landing page, and `.vitepress/config.ts` for base path, sidebar, and search. Nothing on the site is generated from `skills/`. `.github/workflows/docs.yml` builds it on every PR that touches it and deploys from `main`.
 - To create or modify a skill use the skill-creator skill; to measure whether it helps use skill-evals (both installable per README).
@@ -33,8 +39,9 @@ Installing skills for end use is `npx skills add TypeFox/agent-skills` (see READ
 ## Conventions
 
 - Every skill ships evals in `evals/evals.json`.
-- Python scripts stay stdlib-only so they run anywhere with bare Python 3.8+ — they are run from the skill, never copied into target repos (registry distribution, e.g. PyPI, is a possible later step).
-- Node is used only to build the website and stays confined to `website/` (its own `package.json`); no skill depends on it.
+- Python scripts stay stdlib-only so they run anywhere with bare Python 3.8+ — they are run from the skill, never copied into target repos.
+- A tool that a target repository has to run without the skill is a package under `packages/`, not a skill script: TypeScript, no runtime dependencies (a test pins this), called at an exact version (`npx <name>@<version>`) so the skill and the repository run the same code.
+- Node stays confined to `website/` and `packages/<name>/`, each with its own `package.json`; there is no root `package.json`. A skill depends on Node only through a package it calls.
 - Skills that persist per-user state (write-like-me's style profile) keep it under `$HOME/.agents/<skill-name>/`, never in the target repo or the skill folder; the skill's schema reference documents the format and carries a version number.
 
 Skill changes mostly fold back findings — from an eval report, a run in another project, or a PR review — and fold-backs have produced the same three faults repeatedly. These rules fence them:
@@ -46,11 +53,12 @@ Skill changes mostly fold back findings — from an eval report, a run in anothe
 ## Boundaries and definition of done
 
 - Never edit `skills/*-workspace/` — generated eval output.
+- Never run `npm publish` or change a package's version: releasing is a maintainer's step.
 - Never edit `data/write-like-me/` by hand — it is the corpus the AI DB's quotes and counts are verified against; the snapshots under its `skills/` are renewed only by a DB refresh that copies the skills again.
-- Files under `skills/*/evals/files/` are eval fixtures and may be *intentionally broken* (dead paths, bloated agent docs). Never "fix" them in repo-wide cleanups; check_docs excludes them deliberately.
-- Done means: the check_docs command above passes locally with output shown, and any changed `SKILL.md` frontmatter still matches its folder name. Run the pytest suite only when a change touches `skills/*/scripts/` — skill scripts are self-contained, so other changes cannot affect them.
+- Files under `skills/*/evals/files/` are eval fixtures and may be *intentionally broken* (dead paths, bloated agent docs). Never "fix" them in repo-wide cleanups; the doc check excludes them deliberately.
+- Done means: the doc check above passes locally with output shown, and any changed `SKILL.md` frontmatter still matches its folder name. Run the pytest suite only when a change touches `skills/*/scripts/`, and a package's typecheck and tests only when it touches `packages/` — both are self-contained, so other changes cannot affect them.
 - A new skill ships its `evals/evals.json` in the same PR. A substantive change to an existing skill includes reviewing its `evals/evals.json` in the same change — do the prompts, expected outputs, and assertions still describe the changed behavior? — and updating it where they don't. Only *re-running* evals is a judgment call (they are token-expensive), not a gate; the spec review is cheap and always happens.
-- A behavior change to a script in `skills/*/scripts/` includes matching unit-test updates in the same change.
+- A behavior change to a script in `skills/*/scripts/` or to a package includes matching unit-test updates in the same change; a change to what a package checks or to its options also updates its `README.md`.
 - A change to a skill that alters how users interact with it — its triggers, modes, commands, what it asks of the user, where it keeps state — updates its usage guide `website/<skill-name>.md` in the same change, and a new skill ships its guide alongside its evals. The guides are hand-written (see `website/` under Why and where), so nothing else keeps them current.
 - A change under `website/` includes a passing website build (command above). A new page is also added to the sidebar in `website/.vitepress/config.ts`.
 - A change to skill content is checked for redundancy and consistency before it is done: grep a distinctive phrase of each added or changed rule across the skill's files and confirm it is stated once (pointers aside), and re-read every number, count, and step order the change touched in each file that mentions it.

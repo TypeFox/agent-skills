@@ -6,3 +6,4 @@ node_modules/
 /website/.vitepress/dist/
 /website/.vitepress/cache/
 .plan/
+/packages/*/dist/

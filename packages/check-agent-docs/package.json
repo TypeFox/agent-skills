@@ -1,0 +1,42 @@
+{
+  "name": "check-agent-docs",
+  "version": "0.1.0",
+  "description": "Checks the docs a coding agent reads (AGENTS.md, CLAUDE.md and what they point to): the commands, paths, links and pointers they cite must exist.",
+  "keywords": [
+    "agents-md",
+    "claude-md",
+    "coding-agents",
+    "agent-experience",
+    "documentation",
+    "lint"
+  ],
+  "license": "MIT",
+  "author": "TypeFox GmbH",
+  "homepage": "https://github.com/TypeFox/agent-skills/tree/main/packages/check-agent-docs#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TypeFox/agent-skills.git",
+    "directory": "packages/check-agent-docs"
+  },
+  "bugs": "https://github.com/TypeFox/agent-skills/issues",
+  "type": "module",
+  "bin": {
+    "check-agent-docs": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  }
+}

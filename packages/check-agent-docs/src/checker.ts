@@ -1,0 +1,1088 @@
+// The per-file pass: every command, path, link, anchor and pointer an agent doc
+// cites is checked against the repository.
+//
+// The matcher is conservative by design: false negatives over false positives.
+// Tokens with placeholders (<...>, {...}, $VAR, *), URLs, absolute paths and
+// build-output directories are skipped. So is an extension-less `./name` in
+// prose that resolves nowhere: that shape is how docs cite illustrative import
+// specifiers (`./BlogArticleCard`), whose anchor folder is named in the
+// surrounding prose. In command position `./name` is an executable claim and
+// stays judged. A clean run therefore does not prove the docs complete, only
+// that nothing cited is verifiably dead.
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { closestMatch } from './difflib.ts';
+import {
+    afterLastDot, B_END, B_START, compareText, hasAny, lstrip, lstripChars, rstrip, rstripChars,
+    splitLines, splitWhitespace, strip, stripChars, W, WS
+} from './text.ts';
+
+export const SHELL_LANGS = new Set(['sh', 'bash', 'shell', 'zsh', 'console', 'terminal']);
+export const SKIP_CHARS = new Set('<>{}$*?');
+export const BUILD_DIRS = new Set([
+    'dist', 'build', 'out', 'target', 'node_modules', '.venv', 'venv', 'coverage', 'tmp', '__pycache__', '.next',
+    'vendor'
+]);
+export const KNOWN_EXTS = new Set([
+    'md', 'py', 'js', 'ts', 'tsx', 'jsx', 'mjs', 'cjs', 'json', 'yml', 'yaml', 'toml', 'sh', 'txt', 'cfg', 'ini',
+    'lock', 'mk', 'go', 'rs', 'java', 'rb', 'css', 'html', 'sql', 'csv', 'env', 'xml'
+]);
+export const KNOWN_FILES = new Set([
+    'Makefile', 'makefile', 'justfile', 'Justfile', 'Dockerfile', 'LICENSE', 'CODEOWNERS', 'Taskfile'
+]);
+const SHELL_BUILTINS = new Set([
+    'cd', 'export', 'source', 'echo', 'set', 'exit', 'true', 'false', 'alias', 'unset', 'eval', 'exec', 'trap',
+    'wait', 'if', 'then', 'else', 'fi', 'for', 'while', 'do', 'done', 'case', 'esac', 'time', 'env', 'sudo', 'watch',
+    'xargs'
+]);
+// Yarn built-in subcommands that may follow `yarn workspace ws` without naming
+// a package.json script (`yarn workspace ws add lodash`). Anything else in that
+// position is yarn's run-less shorthand for a script or a binary.
+const YARN_COMMANDS = new Set([
+    'add', 'remove', 'upgrade', 'upgrade-interactive', 'up', 'link', 'unlink', 'pack', 'publish', 'version',
+    'versions', 'info', 'install', 'audit', 'outdated', 'why', 'licenses', 'list', 'exec', 'node', 'dlx', 'bin',
+    'cache', 'config', 'set', 'run', 'create', 'init', 'import', 'help', 'global', 'workspace', 'workspaces', 'focus'
+]);
+/** Instruction files an agent tool loads by name. */
+export const DOC_NAMES = new Set(['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md', 'GEMINI.md']);
+const INTERPRETERS = new Set(['python', 'python3', 'node', 'bash', 'sh', 'ruby']);
+
+const INLINE_CODE = /`([^`\n]+)`/g;
+const MD_LINK = new RegExp(`\\[[^\\]]*\\]\\(([^)${WS}]+)\\)`, 'g');
+const ADR_STATUSES = new Set(['proposed', 'accepted', 'superseded']);
+const ADR_REF = new RegExp(`${B_START}ADR-?(\\d{1,6})${B_END}`, 'giu');
+const HEADING = new RegExp(`^ {0,3}#{1,6}[${WS}]+(.+?)[${WS}]*#*[${WS}]*$`);
+const SETEXT_UNDERLINE = new RegExp(`^ {0,3}(=+|-+)[${WS}]*$`);
+const HTML_ID = /(?:id|name)="([^"]+)"/g;
+const FENCE = new RegExp(`^[${WS}]*(\`\`\`+|~~~+)[${WS}]*([${W}]*)`, 'u');
+const PROSE_POINTER = new RegExp(
+    `${B_START}see[${WS}]+(?:also[${WS}]+)?(?:the[${WS}]+)?([A-Za-z][A-Za-z0-9 _'/&-]{2,60}?)`
+    + `[${WS}]+(below|above)${B_END}`, 'giu');
+const WORD = /[A-Za-z][A-Za-z0-9'-]*/g;
+// Words that name the form or position of pointed-at content, not its subject
+// ("see the notes below"). A pointer made only of these carries nothing
+// checkable, so it is skipped.
+const POINTER_STOPWORDS = new Set([
+    'the', 'and', 'for', 'with', 'from', 'its', 'this', 'that', 'these', 'those', 'them',
+    'section', 'sections', 'subsection', 'note', 'notes', 'item', 'items', 'list', 'lists', 'table', 'tables',
+    'paragraph', 'paragraphs', 'chapter', 'part', 'parts', 'page', 'pages', 'example', 'examples', 'snippet',
+    'snippets', 'block', 'blocks', 'code', 'output', 'figure', 'diagram', 'screenshot', 'detail', 'details',
+    'description', 'discussion', 'explanation', 'instructions', 'step', 'steps', 'comment', 'comments', 'point',
+    'points', 'entry', 'entries', 'line', 'lines', 'text', 'full', 'further', 'more', 'also', 'above', 'below',
+    'relevant', 'corresponding', 'respective', 'next', 'previous', 'own', 'other', 'remaining', 'following',
+    'preceding'
+]);
+
+// A universal claim about a directory's contents ("every module under `src/`
+// has a test") reads as observed fact, is almost never enumerated, and nothing
+// downstream checks it again. The predicate is not decidable here, so the shape
+// is flagged: quantifier + claim verb + a cited directory. Rules are not
+// matched: "every new module must have a test" states an invariant to enforce,
+// which is why modals are absent from the verb list.
+const GENERALIZATION = new RegExp(
+    `${B_START}(?:every|each|all)${B_END}[^.;]{0,40}?`
+    + `${B_START}(?:is|are|has|have|contains?|includes?|exports?|lives?|gets?|uses?)${B_END}`
+    + `|${B_START}one${B_END}[^.;]{0,40}?${B_START}per${B_END}`, 'iu');
+const SENTENCE_SPLIT = new RegExp(`(?<=[.;])[${WS}]+`);
+const CROSS_REPO = /^([A-Za-z0-9][A-Za-z0-9._-]*):([A-Za-z0-9._/#-]+)$/;
+
+const TRAILING_COMMENT = new RegExp(`[${WS}]+#.*$`);
+const KEY_VALUE = new RegExp(`^([A-Za-z0-9_-]+):[${WS}]*(.*)$`);
+const DASH_ITEM = new RegExp(`^[${WS}]*-[${WS}]+(.+)$`);
+const PROMPT_PREFIX = new RegExp(`^\\$[${WS}]+`);
+const COMMAND_SPLIT = /&&|\|\||;|\|/;
+const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const EXECUTABLE_NAME = /^[A-Za-z0-9_.+-]+$/;
+const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const MAKE_TARGET = /^([A-Za-z0-9_./ -]+):([^=]|$)/;
+// Parameters may carry default values (build target="all":), so "=" is allowed
+// before the colon; ":=" assignments are not recipes.
+const JUST_RECIPE = new RegExp(`^@?([A-Za-z0-9_-]+)([${WS}][^:]*)?:([^=]|$)`);
+
+const WHY_DEAD_REF = 'agents copy commands from docs verbatim and follow paths literally; a dead reference sends '
+    + 'every future session down a broken path before it writes any code.';
+const WHY_DOC_GRAPH = 'the frontmatter graph is the agents\' task and decision memory; a broken edge or stale status '
+    + 'makes future sessions trust decisions that no longer hold or wait on work that doesn\'t exist.';
+const WHY_DEAD_POINTER = 'a pointer to content that does not exist teaches agents the doc cannot be trusted — every '
+    + 'future session burns context searching for it or, worse, invents it.';
+const WHY_UNVERIFIED_CLAIM = 'a universal claim reads as observed fact, and agents that have just read a doc are '
+    + 'measurably less likely to verify by running things — so one counter-example in the directory becomes ground '
+    + 'truth every future session inherits.';
+
+export type Level = 'error' | 'warning';
+
+export interface Finding {
+    level: Level;
+    /** Path of the doc, relative to the repository root where it lies inside it. */
+    path: string;
+    line: number;
+    cited: string;
+    problem: string;
+    fix: string;
+    why: string;
+}
+
+/** The three parts of a self-correction message: what is wrong, why it matters, what to do instead. */
+export function renderFinding(f: Finding): string {
+    const mark = f.level === 'error' ? '✖' : '⚠';
+    return `${mark} ${f.path}:${f.line} — \`${f.cited}\` — ${f.problem}\n`
+        + `  Why this matters: ${f.why}\n`
+        + `  Fix: ${f.fix}`;
+}
+
+/** A token the matcher saw and deliberately did not judge. */
+export interface Skip {
+    path: string;
+    line: number;
+    token: string;
+    reason: string;
+}
+
+export interface FrontmatterEntry {
+    values: string[];
+    line: number;
+}
+export type Frontmatter = Map<string, FrontmatterEntry>;
+
+/**
+ * A minimal parser for a YAML subset: flat keys with scalar, [inline] list or
+ * dash-list values, plus comments. Returns the entries and the closing line, or
+ * [null, 0] when the file has no terminated frontmatter block. It is not a YAML
+ * implementation on purpose: the lifecycle checks need flat keys only, and a
+ * parser would be the package's first dependency.
+ */
+export function parseFrontmatter(lines: readonly string[]): [Frontmatter | null, number] {
+    if (!lines.length || strip(lines[0]!) !== '---') {
+        return [null, 0];
+    }
+    const data: Frontmatter = new Map();
+    let key: string | null = null;
+    for (let index = 1; index < lines.length; index++) {
+        const raw = lines[index]!;
+        const lineno = index + 1;
+        if (strip(raw) === '---') {
+            return [data, lineno];
+        }
+        const line = rstrip(raw.replace(TRAILING_COMMENT, ''));
+        if (!strip(line) || lstrip(line).startsWith('#')) {
+            continue;
+        }
+        const keyValue = KEY_VALUE.exec(line);
+        const dashItem = DASH_ITEM.exec(line);
+        if (keyValue) {
+            key = keyValue[1]!;
+            const value = strip(keyValue[2]!);
+            if (value.startsWith('[') && value.endsWith(']')) {
+                const items = value.slice(1, -1).split(',').map(v => stripChars(strip(v), '\'"'));
+                data.set(key, { values: items.filter(v => v), line: lineno });
+            } else {
+                data.set(key, { values: value ? [stripChars(value, '\'"')] : [], line: lineno });
+            }
+        } else if (dashItem && key !== null) {
+            data.get(key)!.values.push(stripChars(strip(dashItem[1]!), '\'"'));
+        }
+    }
+    return [null, 0]; // unterminated: the file is treated as having no frontmatter
+}
+
+/** The anchor id GitHub renders for a heading: inline markup stripped, lowercased, punctuation dropped. */
+export function githubSlug(text: string): string {
+    let slug = text.replaceAll('`', '');
+    slug = slug.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+    slug = slug.replace(/[*_]{1,3}/g, '');
+    slug = strip(slug).toLowerCase().replace(new RegExp(`[^${W}\\- ]`, 'gu'), '');
+    return slug.replaceAll(' ', '-');
+}
+
+/**
+ * The anchor ids a document defines: heading slugs (ATX and setext) and
+ * explicit HTML id or name attributes. Fenced code is skipped, since a comment
+ * in a code block is no heading.
+ */
+export function collectAnchors(lines: readonly string[], frontmatterEnd: number): Set<string> {
+    const anchors = new Set<string>();
+    let inFence = false;
+    let previous = '';
+    lines.forEach((line, index) => {
+        if (index + 1 <= frontmatterEnd) {
+            return;
+        }
+        if (FENCE.test(line)) {
+            inFence = !inFence;
+            previous = '';
+            return;
+        }
+        if (inFence) {
+            return;
+        }
+        const heading = HEADING.exec(line);
+        if (heading) {
+            anchors.add(githubSlug(heading[1]!));
+        } else if (SETEXT_UNDERLINE.test(line) && strip(previous)) {
+            // This may also be a thematic break after a paragraph. The extra
+            // anchor that misreading adds can only silence a finding.
+            anchors.add(githubSlug(previous));
+        }
+        for (const id of line.matchAll(HTML_ID)) {
+            anchors.add(id[1]!.toLowerCase());
+        }
+        previous = line;
+    });
+    return anchors;
+}
+
+function significantWords(phrase: string): string[] {
+    return (phrase.toLowerCase().match(WORD) ?? []).filter(w => w.length >= 3 && !POINTER_STOPWORDS.has(w));
+}
+
+/** A crude unifier for inflection (question/questions). A collision can only silence a finding. */
+function wordStem(word: string): string {
+    return word.slice(0, 5);
+}
+
+function isFile(file: string): boolean {
+    try {
+        return fs.statSync(file).isFile();
+    } catch {
+        return false;
+    }
+}
+
+function isDir(dir: string): boolean {
+    try {
+        return fs.statSync(dir).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+/** Join as pathlib does: an absolute second part replaces the first, and nothing is normalised. */
+function join(base: string, ...parts: string[]): string {
+    let result = base;
+    for (const part of parts) {
+        result = path.isAbsolute(part) ? part : result + path.sep + part;
+    }
+    return result;
+}
+
+function readJson(file: string): unknown {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+export type Scripts = Record<string, unknown>;
+
+function scriptsOf(manifest: unknown): Scripts {
+    if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+        const scripts = (manifest as Record<string, unknown>)['scripts'];
+        if (scripts && typeof scripts === 'object') {
+            return scripts as Scripts;
+        }
+    }
+    return {};
+}
+
+/** The union of package.json script names from the given directories; null when none has any. */
+export function loadScripts(candidates: readonly string[]): Scripts | null {
+    const scripts: Scripts = {};
+    for (const dir of candidates) {
+        const manifest = join(dir, 'package.json');
+        if (isFile(manifest)) {
+            try {
+                Object.assign(scripts, scriptsOf(readJson(manifest)));
+            } catch {
+                // An unreadable manifest contributes nothing.
+            }
+        }
+    }
+    return Object.keys(scripts).length ? scripts : null;
+}
+
+/**
+ * Strip the workspace-targeting arguments from an npm, yarn or pnpm invocation.
+ * The workspace is null when the command is not scoped to one. Yarn's form is
+ * positional (`yarn workspace ws …`); npm and pnpm use flags. Only the first
+ * value is kept, and the run-in-every-workspace flags map to "*", which the
+ * caller cannot resolve and therefore skips.
+ */
+export function splitWorkspace(head: string, rest: readonly string[]): [string[], string | null] {
+    if (head === 'yarn' && rest[0] === 'workspace' && rest.length >= 3) {
+        return [rest.slice(2), rest[1]!];
+    }
+    const flags = head === 'npm' ? ['-w', '--workspace'] : head === 'pnpm' ? ['-F', '--filter'] : [];
+    const out: string[] = [];
+    let workspace: string | null = null;
+    for (let i = 0; i < rest.length; i++) {
+        const token = rest[i]!;
+        const flag = flags.find(f => token === f || token.startsWith(`${f}=`));
+        if (head === 'npm' && (token === '--workspaces' || token === '-ws')) {
+            workspace = workspace || '*';
+        } else if (flag === undefined) {
+            out.push(token);
+        } else if (token.includes('=')) {
+            workspace = workspace || token.slice(token.indexOf('=') + 1);
+        } else if (i + 1 < rest.length) {
+            workspace = workspace || rest[i + 1]!;
+            i++;
+        }
+    }
+    return [out, workspace];
+}
+
+function readLines(file: string): string[] {
+    return splitLines(fs.readFileSync(file, 'utf8'));
+}
+
+/** Target names of the Makefiles in the given directories; null when there is no Makefile. */
+export function loadMakeTargets(candidates: readonly string[]): Set<string> | null {
+    const targets = new Set<string>();
+    let found = false;
+    for (const dir of candidates) {
+        for (const name of ['Makefile', 'makefile', 'GNUmakefile']) {
+            const makefile = join(dir, name);
+            if (!isFile(makefile)) {
+                continue;
+            }
+            found = true;
+            for (const line of readLines(makefile)) {
+                const m = MAKE_TARGET.exec(line);
+                if (m && !m[1]!.includes('%')) {
+                    for (const target of splitWhitespace(m[1]!)) {
+                        targets.add(target);
+                    }
+                }
+            }
+        }
+    }
+    targets.delete('.PHONY');
+    return found ? targets : null;
+}
+
+/** Recipe names of the justfiles in the given directories; null when there is no justfile. */
+export function loadJustRecipes(candidates: readonly string[]): Set<string> | null {
+    const recipes = new Set<string>();
+    let found = false;
+    for (const dir of candidates) {
+        for (const name of ['justfile', 'Justfile', '.justfile']) {
+            const justfile = join(dir, name);
+            if (!isFile(justfile)) {
+                continue;
+            }
+            found = true;
+            for (const line of readLines(justfile)) {
+                const m = JUST_RECIPE.exec(line);
+                if (m) {
+                    recipes.add(m[1]!);
+                }
+            }
+        }
+    }
+    return found ? recipes : null;
+}
+
+export function pathExists(token: string, root: string, docDir: string): boolean {
+    const clean = rstripChars(token, '/').split('#')[0]!;
+    if (!clean) {
+        return true;
+    }
+    return fs.existsSync(join(root, clean)) || fs.existsSync(join(docDir, clean));
+}
+
+/**
+ * Only tokens that are confidently meant as repository paths. A bare filename
+ * without a slash (`Makefile`, `CLAUDE.md`) is not checked: prose mentions kinds
+ * of files generically, which is no claim that this repository has one. A path
+ * with a slash asserts a location.
+ */
+export function looksLikePath(token: string): boolean {
+    if (!token || token[0] === '-' || token[0] === '#' || token.includes('://') || token.startsWith('/')
+        || hasAny(token, SKIP_CHARS) || token.includes('(') || token.includes(' ') || token.startsWith('http')
+        || token.includes('..') || !token.includes('/')) {
+        return false;
+    }
+    if (token.startsWith('./')) {
+        return true;
+    }
+    const last = rstripChars(token, '/').split('/').pop()!;
+    if (KNOWN_FILES.has(last) || token.endsWith('/')) {
+        return true;
+    }
+    const ext = last.includes('.') ? afterLastDot(last) : '';
+    return KNOWN_EXTS.has(ext.toLowerCase());
+}
+
+/**
+ * [repo, path] when the token is a `repo:path` reference into a sibling
+ * checkout. The colon form is the explicit idiom for that: a sibling path
+ * written plainly cannot be told from a local one. It fails the local check,
+ * or a local file of the same name makes it pass while it means another file.
+ * Only a tail that looks like a file reference qualifies, so `12:30`,
+ * `key:value`, URI schemes and Windows drive paths stay out.
+ */
+export function splitCrossRepo(token: string): [string, string] | null {
+    const m = CROSS_REPO.exec(token);
+    if (!m) {
+        return null;
+    }
+    const repo = m[1]!;
+    const target = m[2]!;
+    if (target.startsWith('/') || target.startsWith('./') || target.startsWith('-') || target.includes('..')) {
+        return null;
+    }
+    const tail = rstripChars(target, '/').split('#')[0]!.split('/').pop()!;
+    const ext = tail.includes('.') ? afterLastDot(tail) : '';
+    if (!(target.endsWith('/') || KNOWN_FILES.has(tail) || KNOWN_EXTS.has(ext.toLowerCase()))) {
+        return null;
+    }
+    return [repo, target];
+}
+
+/**
+ * A path with a slash is judged only when its first segment exists as a
+ * directory; otherwise it may be a MIME type or a URL fragment.
+ */
+export function firstSegmentAnchored(token: string, root: string, docDir: string): boolean {
+    const segment = lstripChars(token, './').split('/')[0]!;
+    if (BUILD_DIRS.has(segment)) {
+        return false;
+    }
+    return token.startsWith('./') || isDir(join(root, segment)) || isDir(join(docDir, segment));
+}
+
+function suggest(name: string, pool: Iterable<string> | null | undefined): string {
+    const close = closestMatch(name, pool ?? []);
+    return close === undefined ? '' : ` (closest existing: "${close}")`;
+}
+
+function markdownFiles(dir: string): string[] {
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        return [];
+    }
+    return names.filter(name => name.endsWith('.md') && isFile(join(dir, name))).sort(compareText);
+}
+
+function stem(name: string): string {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(0, dot) : name;
+}
+
+/** Resolve a superseded-by value (a filename, a stem or ADR-NNNN) to a file in the ADR folder. */
+export function resolveAdr(adrDir: string, token: string): string | null {
+    const wanted = token.endsWith('.md') ? token.slice(0, -3) : token;
+    const names = markdownFiles(adrDir);
+    const exact = names.find(name => stem(name) === wanted);
+    if (exact) {
+        return join(adrDir, exact);
+    }
+    const number = /^(?:adr-?)?0*(\d+)$/i.exec(wanted);
+    if (number) {
+        for (const name of names) {
+            const leading = /^\d+/.exec(stem(name));
+            if (leading && Number(leading[0]) === Number(number[1])) {
+                return join(adrDir, name);
+            }
+        }
+    }
+    return null;
+}
+
+/** shutil.which(): the first executable of this name on PATH. */
+export function which(name: string): string | null {
+    const dirs = (process.env['PATH'] ?? '').split(path.delimiter).filter(dir => dir);
+    const extensions = process.platform === 'win32'
+        ? (process.env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(ext => ext)
+        : [''];
+    for (const dir of dirs) {
+        for (const ext of extensions) {
+            const candidate = path.join(dir, name + ext);
+            try {
+                fs.accessSync(candidate, fs.constants.X_OK);
+                if (fs.statSync(candidate).isFile()) {
+                    return candidate;
+                }
+            } catch {
+                // Not here; keep looking.
+            }
+        }
+    }
+    return null;
+}
+
+interface RunnerContext {
+    rel: string;
+    lineno: number;
+    docDir: string;
+    npm: Scripts | null;
+    make: Set<string> | null;
+    just: Set<string> | null;
+}
+
+export class Checker {
+    readonly root: string;
+    readonly findings: Finding[] = [];
+    /** Tokens seen and not judged; --verbose lists them, so that a clean run does not read as full coverage. */
+    readonly skipped: Skip[] = [];
+    checked = 0;
+    private adrIndex: Map<number, [string, string | null]> | null = null;
+    private pkgIndex: Map<string, Scripts> | null = null;
+
+    constructor(root: string) {
+        this.root = root;
+    }
+
+    private add(level: Level, rel: string, line: number, cited: string, problem: string, fix: string,
+        why: string = WHY_DEAD_REF): void {
+        this.findings.push({ level, path: rel, line, cited, problem, fix, why });
+    }
+
+    private noteSkip(rel: string, line: number, token: string, reason: string): void {
+        this.skipped.push({ path: rel, line, token, reason });
+    }
+
+    /** The doc's path as findings name it: relative to the root where the doc lies inside it. */
+    relative(doc: string): string {
+        const prefix = this.root.endsWith(path.sep) ? this.root : this.root + path.sep;
+        return doc.startsWith(prefix) ? doc.slice(prefix.length) : doc;
+    }
+
+    checkFile(doc: string): void {
+        const docDir = path.dirname(doc);
+        const candidates = [this.root, docDir];
+        const context = {
+            npm: loadScripts(candidates),
+            make: loadMakeTargets(candidates),
+            just: loadJustRecipes(candidates)
+        };
+        const rel = this.relative(doc);
+
+        const lines = readLines(doc);
+        const [frontmatter, frontmatterEnd] = parseFrontmatter(lines);
+        if (frontmatter && frontmatter.size) {
+            this.checkFrontmatter(doc, rel, frontmatter);
+        }
+        const rootDoc = DOC_NAMES.has(path.basename(doc));
+        const anchors = collectAnchors(lines, frontmatterEnd);
+
+        let inFence = false;
+        let fenceLang = '';
+        let continued = false;
+        lines.forEach((line, index) => {
+            const lineno = index + 1;
+            if (lineno <= frontmatterEnd) {
+                return;
+            }
+            const runner: RunnerContext = { rel, lineno, docDir, ...context };
+            // Prose pointers are judged everywhere, fenced code included: the
+            // observed failure is a dead pointer inside a command comment.
+            this.checkProsePointers(line, rel, lineno, lines);
+            const fence = FENCE.exec(line);
+            if (fence) {
+                inFence = !inFence;
+                fenceLang = inFence ? fence[2]!.toLowerCase() : '';
+                continued = false;
+                return;
+            }
+            if (inFence) {
+                if (SHELL_LANGS.has(fenceLang)) {
+                    const wasContinued = continued;
+                    continued = rstrip(line).endsWith('\\');
+                    if (!wasContinued) {
+                        this.checkCommandLine(line, runner, true);
+                    }
+                }
+                return;
+            }
+            this.checkGeneralizations(line, rel, lineno, docDir);
+            for (const m of line.matchAll(INLINE_CODE)) {
+                const span = strip(m[1]!);
+                if (span.includes(' ')) {
+                    this.checkCommandLine(span, runner, false);
+                } else if (looksLikePath(span) || splitCrossRepo(span)) {
+                    this.checkPath(span, rel, lineno, docDir);
+                }
+            }
+            for (const m of line.matchAll(MD_LINK)) {
+                const target = m[1]!;
+                if (target.startsWith('#')) {
+                    this.checkAnchor(target, rel, lineno, anchors);
+                } else if (!target.startsWith('http') && !target.startsWith('mailto:') && !target.startsWith('/')
+                    && !hasAny(target, SKIP_CHARS)) {
+                    const crossRepo = splitCrossRepo(target);
+                    if (crossRepo) {
+                        this.checkCrossRepo(crossRepo, target, rel, lineno);
+                        continue;
+                    }
+                    if (URI_SCHEME.test(target)) {
+                        continue; // a URI scheme (tel:, vscode:, …), not a path
+                    }
+                    const clean = target.split('#')[0]!;
+                    if (clean && !fs.existsSync(join(docDir, clean)) && !fs.existsSync(join(this.root, clean))) {
+                        this.checked++;
+                        this.add('error', rel, lineno, target, 'this link target does not exist.',
+                            'fix the link, restore the file, or drop the reference.');
+                    } else if (clean) {
+                        this.checked++;
+                    }
+                }
+            }
+            if (rootDoc) {
+                this.checkAdrRefs(line, rel, lineno);
+            }
+        });
+    }
+
+    // --- ADR frontmatter lifecycle ---
+
+    private checkFrontmatter(doc: string, rel: string, frontmatter: Frontmatter): void {
+        if (path.basename(path.dirname(doc)) === 'adr') {
+            this.checkAdrFrontmatter(doc, rel, frontmatter);
+        }
+    }
+
+    private checkAdrFrontmatter(doc: string, rel: string, frontmatter: Frontmatter): void {
+        const adrDir = path.dirname(doc);
+        const statusEntry = frontmatter.get('status');
+        const statusLine = statusEntry?.line ?? 0;
+        const status = statusEntry?.values.length ? statusEntry.values[0]!.toLowerCase() : null;
+        const supersededEntry = frontmatter.get('superseded-by');
+        const supersededLine = supersededEntry?.line ?? 0;
+        const supersededBy = supersededEntry?.values.length ? supersededEntry.values[0]! : null;
+        if (status !== null) {
+            this.checked++;
+            if (!ADR_STATUSES.has(status)) {
+                this.add('warning', rel, statusLine, `status: ${status}`,
+                    'not a lifecycle status this docs system uses (proposed | accepted | superseded).',
+                    'map onto a standard status so lifecycle checks stay mechanical.', WHY_DOC_GRAPH);
+            }
+        }
+        if (status === 'superseded' && !supersededBy) {
+            this.add('error', rel, statusLine, 'status: superseded',
+                'status is superseded but superseded-by names no ADR.',
+                'point superseded-by at the replacing ADR — without the edge, agents cannot follow the decision '
+                + 'to its current form.', WHY_DOC_GRAPH);
+        }
+        if (supersededBy && status !== 'superseded') {
+            this.add('error', rel, supersededLine, `superseded-by: ${supersededBy}`,
+                `superseded-by is set but status is "${status || 'missing'}".`,
+                'set status: superseded, or clear superseded-by — the two must appear together.', WHY_DOC_GRAPH);
+        }
+        if (supersededBy && !hasAny(supersededBy, SKIP_CHARS)) {
+            this.checked++;
+            if (resolveAdr(adrDir, supersededBy) === null) {
+                const pool = markdownFiles(adrDir).map(stem);
+                this.add('error', rel, supersededLine, `superseded-by: ${supersededBy}`,
+                    `no such ADR exists in ${path.basename(adrDir)}/${suggest(supersededBy, pool)}.`,
+                    'correct the reference, or add the superseding ADR.', WHY_DOC_GRAPH);
+            }
+        }
+    }
+
+    /**
+     * The scripts of the named workspace, which is a directory path or a
+     * package name. Null when the workspace cannot be resolved: the script
+     * check is then suppressed instead of judged against the wrong manifest.
+     */
+    private workspaceScripts(workspace: string, docDir: string): Scripts | null {
+        const ws = rstripChars(workspace, './'); // pnpm's include-dependencies suffix (`ws...`)
+        if (!ws || hasAny(ws, SKIP_CHARS) || ws.startsWith('!')) {
+            return null;
+        }
+        for (const base of [this.root, docDir]) {
+            const manifest = join(base, ws, 'package.json');
+            if (isFile(manifest)) {
+                try {
+                    return scriptsOf(readJson(manifest));
+                } catch {
+                    return null;
+                }
+            }
+        }
+        return this.packageIndex().get(ws) ?? null;
+    }
+
+    /**
+     * Whether the name is a package of this repository, by directory or by
+     * name. A package.json that exists and fails to parse is a real workspace
+     * with unknowable scripts, not a dead reference.
+     */
+    private workspaceExists(workspace: string, docDir: string): boolean {
+        const ws = rstripChars(workspace, './');
+        return [this.root, docDir].some(base => isFile(join(base, ws, 'package.json')))
+            || this.packageIndex().has(ws);
+    }
+
+    /**
+     * Whether a node binary of this name can be found: in a hoisted or
+     * workspace-local node_modules/.bin, or on PATH. Absence is weak evidence,
+     * since nothing may be installed here, so the caller warns.
+     */
+    private binaryAvailable(name: string, workspace: string, docDir: string): boolean {
+        for (const base of [this.root, docDir]) {
+            for (const bin of [join(base, 'node_modules', '.bin'),
+                join(base, rstripChars(workspace, './'), 'node_modules', '.bin')]) {
+                if (fs.existsSync(join(bin, name))) {
+                    return true;
+                }
+            }
+        }
+        return which(name) !== null;
+    }
+
+    /** Package name → scripts for every package.json under the root, build directories and .git pruned. */
+    private packageIndex(): Map<string, Scripts> {
+        if (this.pkgIndex === null) {
+            const index = new Map<string, Scripts>();
+            const walk = (dir: string): void => {
+                let entries: fs.Dirent[];
+                try {
+                    entries = fs.readdirSync(dir, { withFileTypes: true });
+                } catch {
+                    return;
+                }
+                entries.sort((a, b) => compareText(a.name, b.name));
+                if (entries.some(entry => entry.name === 'package.json')) {
+                    try {
+                        const manifest = readJson(join(dir, 'package.json'));
+                        if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+                            const name = (manifest as Record<string, unknown>)['name'];
+                            if (typeof name === 'string' && name && !index.has(name)) {
+                                index.set(name, scriptsOf(manifest));
+                            }
+                        }
+                    } catch {
+                        // An unreadable manifest names no package.
+                    }
+                }
+                for (const entry of entries) {
+                    if (entry.isDirectory() && !BUILD_DIRS.has(entry.name) && entry.name !== '.git') {
+                        walk(join(dir, entry.name));
+                    }
+                }
+            };
+            walk(this.root);
+            this.pkgIndex = index;
+        }
+        return this.pkgIndex;
+    }
+
+    /** ADR number → [filename, status] for docs/adr/ at the repository root. */
+    private adrStatusIndex(): Map<number, [string, string | null]> {
+        if (this.adrIndex === null) {
+            this.adrIndex = new Map();
+            const adrDir = join(this.root, 'docs', 'adr');
+            for (const name of markdownFiles(adrDir)) {
+                const leading = /^\d+/.exec(stem(name));
+                if (!leading) {
+                    continue;
+                }
+                const [frontmatter] = parseFrontmatter(readLines(join(adrDir, name)));
+                const values = frontmatter?.get('status')?.values ?? [];
+                this.adrIndex.set(Number(leading[0]), [name, values.length ? values[0]!.toLowerCase() : null]);
+            }
+        }
+        return this.adrIndex;
+    }
+
+    private checkAdrRefs(line: string, rel: string, lineno: number): void {
+        if (!isDir(join(this.root, 'docs', 'adr'))) {
+            return;
+        }
+        for (const m of line.matchAll(ADR_REF)) {
+            this.checked++;
+            const entry = this.adrStatusIndex().get(Number(m[1]));
+            if (entry === undefined) {
+                this.add('error', rel, lineno, m[0], 'no ADR with this number exists in docs/adr/.',
+                    'correct the number, or add the missing decision record.', WHY_DOC_GRAPH);
+            } else if (entry[1] === 'superseded') {
+                this.add('error', rel, lineno, m[0],
+                    `${entry[0]} is superseded — root instruction files must cite only accepted ADRs.`,
+                    'point at the superseding ADR instead, or drop the reference.', WHY_DOC_GRAPH);
+            } else if (entry[1] === 'proposed') {
+                this.add('warning', rel, lineno, m[0], `${entry[0]} is still proposed, not accepted.`,
+                    'accept the ADR before citing it as binding guidance, or mark the reference as tentative.',
+                    WHY_DOC_GRAPH);
+            }
+        }
+    }
+
+    private checkAnchor(target: string, rel: string, lineno: number, anchors: Set<string>): void {
+        const anchor = target.slice(1).toLowerCase();
+        if (!anchor || hasAny(anchor, SKIP_CHARS)) {
+            return;
+        }
+        this.checked++;
+        // GitHub tells repeated headings apart with -N suffixes; those count too.
+        if (anchors.has(anchor) || anchors.has(anchor.replace(/-\d+$/, ''))) {
+            return;
+        }
+        this.add('error', rel, lineno, target,
+            `no heading in this document matches this anchor${suggest(anchor, anchors)}.`,
+            'fix the anchor, add the missing section, or drop the link.', WHY_DEAD_POINTER);
+    }
+
+    private checkProsePointers(line: string, rel: string, lineno: number, lines: readonly string[]): void {
+        for (const m of line.matchAll(PROSE_POINTER)) {
+            const words = significantWords(m[1]!);
+            if (!words.length) {
+                continue; // only form and position words: nothing checkable
+            }
+            const direction = m[2]!.toLowerCase();
+            const region = direction === 'below' ? lines.slice(lineno) : lines.slice(0, lineno - 1);
+            this.checked++;
+            const stems = new Set((region.join('\n').toLowerCase().match(WORD) ?? []).map(wordStem));
+            if (words.some(w => stems.has(wordStem(w)))) {
+                continue;
+            }
+            this.add('error', rel, lineno, m[0],
+                `nothing ${direction} this line mentions ${words.map(w => `"${w}"`).join(' or ')}`
+                + ' — the pointer references content this document does not contain.',
+                'add the referenced content, point at where it actually lives, or drop the pointer.',
+                WHY_DEAD_POINTER);
+        }
+    }
+
+    private checkGeneralizations(line: string, rel: string, lineno: number, docDir: string): void {
+        for (const sentence of line.split(SENTENCE_SPLIT)) {
+            const m = GENERALIZATION.exec(sentence);
+            if (!m) {
+                continue;
+            }
+            // The quantifier scopes over what follows it. A directory named
+            // before it is the subject being described ("`changes/` — one
+            // fragment per user-facing change"), so only later citations count.
+            const dirs = this.citedDirs(sentence.slice(m.index), docDir);
+            if (!dirs.length) {
+                continue;
+            }
+            this.checked++;
+            this.add('warning', rel, lineno, strip(m[0]).replaceAll('`', ''),
+                `this generalizes over the contents of \`${dirs[0]}\` — a claim nothing here can decide, and the `
+                + 'one self-review reliably waves through because it just wrote it.',
+                `enumerate \`${dirs[0]}\` this session and keep the sentence only if it holds for every entry; `
+                + 'otherwise drop the quantifier and name what you actually verified, or restate it as a rule the '
+                + 'repo enforces.', WHY_UNVERIFIED_CLAIM);
+        }
+    }
+
+    /** Code spans in the sentence that name a directory: by a trailing slash, or by resolving to one. */
+    private citedDirs(sentence: string, docDir: string): string[] {
+        const found: string[] = [];
+        for (const m of sentence.matchAll(INLINE_CODE)) {
+            const token = strip(m[1]!);
+            if (!token || token.includes(' ') || hasAny(token, SKIP_CHARS) || token.startsWith('/')
+                || token.startsWith('~') || token.startsWith('http')) {
+                continue;
+            }
+            if (token.endsWith('/') || isDir(join(docDir, token)) || isDir(join(this.root, token))) {
+                found.push(token);
+            }
+        }
+        return found;
+    }
+
+    private checkPath(token: string, rel: string, lineno: number, docDir: string, commandPosition = false): void {
+        const crossRepo = splitCrossRepo(token);
+        if (crossRepo) {
+            this.checkCrossRepo(crossRepo, token, rel, lineno);
+            return;
+        }
+        const firstSegment = lstripChars(token, './').split('/')[0]!;
+        if (token.includes('/') && BUILD_DIRS.has(firstSegment)) {
+            this.noteSkip(rel, lineno, token,
+                'under a build/output directory, which may legitimately not exist — not judged');
+            return;
+        }
+        // A path with a slash is judged only when its first segment is a real
+        // directory, or `application/json` and its kind would fail. A .md
+        // reference is exempt: it is unambiguously a link between docs.
+        if (token.includes('/') && !token.endsWith('.md') && !firstSegmentAnchored(token, this.root, docDir)) {
+            this.noteSkip(rel, lineno, token,
+                `first segment "${firstSegment}" is not a directory next to this doc or at the repo root, so this `
+                + 'may not be a repo path — not judged; if it is one, cite it relative to this doc or the root');
+            return;
+        }
+        // An extension-less `./name` in prose is judged only when it resolves,
+        // carries a known extension, or sits in command position.
+        if (!commandPosition && token.startsWith('./') && !token.endsWith('/')) {
+            const last = token.split('#')[0]!.split('/').pop()!;
+            const ext = last.includes('.') ? afterLastDot(last) : '';
+            if (!KNOWN_FILES.has(last) && !KNOWN_EXTS.has(ext.toLowerCase())
+                && !pathExists(token, this.root, docDir)) {
+                this.noteSkip(rel, lineno, token,
+                    'extension-less ./ token that resolves neither from this doc nor the repo root — reads as an '
+                    + 'illustrative import specifier, not a repo path — not judged; if it names a real file, cite '
+                    + 'it with its extension or root-relative');
+                return;
+            }
+        }
+        this.checked++;
+        if (!pathExists(token, this.root, docDir)) {
+            this.add('error', rel, lineno, token, 'this path does not exist in the repo.',
+                'correct the path, restore the file, or remove the stale reference.');
+        }
+    }
+
+    /**
+     * Judge a `repo:path` reference against a sibling checkout ../repo. With no
+     * sibling there is nothing to judge against, so the token is skipped and
+     * listed under --verbose.
+     */
+    private checkCrossRepo(crossRepo: [string, string], token: string, rel: string, lineno: number): void {
+        const [repo, target] = crossRepo;
+        const sibling = join(path.dirname(this.root), repo);
+        if (!isDir(sibling)) {
+            this.noteSkip(rel, lineno, token,
+                `cross-repo reference — no sibling checkout "../${repo}" to judge it against`);
+            return;
+        }
+        this.checked++;
+        const clean = rstripChars(target, '/').split('#')[0]!;
+        if (!fs.existsSync(join(sibling, clean))) {
+            this.add('error', rel, lineno, token, `the sibling checkout of "${repo}" has no "${clean}".`,
+                'correct the path, or update the sibling checkout if it is stale — cross-repo references are '
+                + 'judged whenever the named repo is checked out next to this one.');
+        }
+    }
+
+    private checkCommandLine(line: string, context: RunnerContext, whichCheck: boolean): void {
+        const { rel, lineno, docDir } = context;
+        let text = strip(line);
+        if (!text || text.startsWith('#')) {
+            return;
+        }
+        text = text.replace(PROMPT_PREFIX, '');
+        for (const part of text.split(COMMAND_SPLIT)) {
+            const tokens = splitWhitespace(part).filter(token => !ENV_ASSIGNMENT.test(token));
+            if (!tokens.length) {
+                continue;
+            }
+            const head = tokens[0]!;
+            if (hasAny(part, SKIP_CHARS)) {
+                continue;
+            }
+            this.checkRunner(tokens, context);
+            if (INTERPRETERS.has(head) && tokens.length > 1) {
+                const argument = tokens.slice(1).find(token => !token.startsWith('-'));
+                if (argument && looksLikePath(argument)) {
+                    this.checkPath(argument, rel, lineno, docDir, true);
+                }
+            } else if (head.startsWith('./')) {
+                this.checkPath(head, rel, lineno, docDir, true);
+            } else if (whichCheck && !SHELL_BUILTINS.has(head) && !head.includes('/') && EXECUTABLE_NAME.test(head)) {
+                this.checked++;
+                if (which(head) === null) {
+                    this.add('warning', rel, lineno, head, 'this executable is not on PATH here.',
+                        'if the tool is a real prerequisite, document how to install it (or add it to the '
+                        + 'bootstrap command); if the command is stale, remove it. Ignore if this environment '
+                        + 'legitimately lacks the tool.');
+                }
+            }
+        }
+    }
+
+    private checkRunner(tokens: readonly string[], context: RunnerContext): void {
+        const { rel, lineno, docDir, make, just } = context;
+        let npm = context.npm;
+        const head = tokens[0]!;
+        let rest = tokens.slice(1);
+
+        if (head === 'npm' || head === 'yarn' || head === 'pnpm') {
+            let workspace: string | null;
+            [rest, workspace] = splitWorkspace(head, rest);
+            if (workspace !== null) {
+                npm = this.workspaceScripts(workspace, docDir);
+                if (npm === null) {
+                    if (workspace === '*' || hasAny(workspace, SKIP_CHARS) || workspace.startsWith('!')) {
+                        return; // a placeholder or every workspace: nothing to judge
+                    }
+                    if (head === 'yarn' && !this.workspaceExists(workspace, docDir)) {
+                        // Yarn's form is positional: the value is a workspace
+                        // name, so one that matches no package is a dead
+                        // reference, not a filter that cannot be parsed.
+                        this.checked++;
+                        this.add('error', rel, lineno, `yarn workspace ${workspace}`,
+                            `no workspace named "${workspace}" exists in this repo`
+                            + `${suggest(workspace, this.packageIndex().keys())}.`,
+                            'correct the workspace name, or add the package the doc refers to.');
+                    } else {
+                        this.noteSkip(rel, lineno, `${head} … ${workspace}`,
+                            `workspace "${workspace}" could not be resolved to a package.json — the script was `
+                            + 'not judged');
+                    }
+                    return;
+                }
+            }
+            let bare = false;
+            let script: string | null = null;
+            if (rest[0] === 'run' && rest.length > 1) {
+                script = rest[1]!;
+            } else if (rest[0] === 'test' || rest[0] === 'start') {
+                script = rest[0];
+            } else if (head === 'yarn' && workspace !== null && rest.length && !rest[0]!.startsWith('-')
+                && !YARN_COMMANDS.has(rest[0]!)) {
+                // Yarn allows omitting `run`: `yarn workspace ws build`. The
+                // token may name a script or an installed binary.
+                script = rest[0]!;
+                bare = true;
+            }
+            if (rest.includes('--if-present')) {
+                script = null; // a missing script is explicitly tolerated
+            }
+            if (script && npm !== null) {
+                this.checked++;
+                if (Object.hasOwn(npm, script)) {
+                    // The script exists.
+                } else if (bare) {
+                    if (!this.binaryAvailable(script, workspace!, docDir)) {
+                        this.add('warning', rel, lineno, `yarn workspace ${workspace} ${script}`,
+                            `workspace "${workspace}"'s package.json has no script "${script}"`
+                            + `${suggest(script, Object.keys(npm))}, and no binary of that name is findable `
+                            + '(node_modules/.bin, PATH).',
+                            'if this names a script, correct it; if it names a binary this environment merely '
+                            + 'lacks, ignore — or use the explicit `run` form, which is judged strictly.');
+                    }
+                } else {
+                    const where = workspace ? `workspace "${workspace}"'s package.json` : 'package.json';
+                    this.add('error', rel, lineno, `${head} ${rest[0] === 'run' ? 'run ' : ''}${script}`,
+                        `${where} has no script "${script}"${suggest(script, Object.keys(npm))}.`,
+                        'correct the doc to a script that exists, or add the missing script to package.json.');
+                }
+            } else if (script && npm === null) {
+                this.add('warning', rel, lineno, `${head} … ${script}`,
+                    'no package.json found next to this doc or at the repo root.',
+                    'remove the command, fix the working-directory context, or add the package.json it refers to.');
+            }
+        } else if (head === 'make' && rest.length) {
+            const target = rest.find(token => !token.startsWith('-') && !token.includes('='));
+            if (target) {
+                this.checked++;
+                if (make === null) {
+                    this.add('warning', rel, lineno, `make ${target}`,
+                        'no Makefile found next to this doc or at the repo root.',
+                        'remove the command, fix the working-directory context, or add the Makefile.');
+                } else if (!make.has(target)) {
+                    this.add('error', rel, lineno, `make ${target}`,
+                        `the Makefile has no target "${target}"${suggest(target, make)}.`,
+                        'correct the doc to an existing target, or add the target.');
+                }
+            }
+        } else if (head === 'just' && rest.length) {
+            const target = rest.find(token => !token.startsWith('-'));
+            if (target) {
+                this.checked++;
+                if (just === null) {
+                    this.add('warning', rel, lineno, `just ${target}`,
+                        'no justfile found next to this doc or at the repo root.',
+                        'remove the command or add the justfile.');
+                } else if (!just.has(target)) {
+                    this.add('error', rel, lineno, `just ${target}`,
+                        `the justfile has no recipe "${target}"${suggest(target, just)}.`,
+                        'correct the doc to an existing recipe, or add the recipe.');
+                }
+            }
+        }
+    }
+}

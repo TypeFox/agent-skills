@@ -1,0 +1,38 @@
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/**', '.github/workflows/packages.yml']
+  pull_request:
+    paths: ['packages/**', '.github/workflows/packages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-agent-docs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/check-agent-docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/check-agent-docs/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # The tests run the TypeScript sources directly.
+      - run: npm test
+      - run: npm run build
+      # Prints what the tarball would hold; test/package.test.ts pins the manifest behind it.
+      - run: npm pack --dry-run --ignore-scripts
+      # The published build has to run on the oldest Node the package declares, and on this repository.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node dist/cli.js --exclude 'skills/*/evals/*' ../..
