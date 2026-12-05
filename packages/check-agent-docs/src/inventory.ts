@@ -6,9 +6,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BUILD_DIRS, DOC_NAMES } from './checker.ts';
-import { git, gitIgnored } from './discovery.ts';
-import { fnmatch } from './fnmatch.ts';
-import { compareText, splitLines, strip } from './text.ts';
+import { excluder, git, gitIgnored } from './discovery.ts';
+import { parseFrontmatter } from './frontmatter.ts';
+import { compareText, splitLines } from './text.ts';
 
 /** Where a repository keeps its agent docs. Paths are relative to the root, with forward slashes. */
 export interface Layout {
@@ -116,8 +116,8 @@ function skillFiles(root: string, layout: Layout): string[] {
 
 /** The working tree. `docs` are the files discovery found; the project skills are added here. */
 export function workingTree(root: string, docs: readonly string[], layout: Layout): Tree {
-    let skills = skillFiles(root, layout)
-        .filter(file => !layout.exclude.some(pattern => fnmatch(toPosix(path.relative(root, file)), pattern)));
+    const excluded = excluder(layout.exclude);
+    let skills = skillFiles(root, layout).filter(file => !excluded(toPosix(path.relative(root, file))));
     const ignored = gitIgnored(root, skills);
     skills = skills.filter(file => !ignored.has(file));
     const candidates = [...docs, ...skills].map(file => toPosix(path.relative(root, file)));
@@ -167,8 +167,8 @@ export function revisionTree(root: string, revision: string, layout: Layout): Tr
             sizes.set(entry.slice(tab + 1), Number(size));
         }
     }
-    const candidates = [...sizes.keys()].filter(rel =>
-        classify(rel, layout) !== null && !layout.exclude.some(pattern => fnmatch(rel, pattern)));
+    const excluded = excluder(layout.exclude);
+    const candidates = [...sizes.keys()].filter(rel => classify(rel, layout) !== null && !excluded(rel));
     return {
         candidates: () => candidates,
         size: rel => sizes.get(rel) ?? null,
@@ -233,51 +233,6 @@ const SKILL_BODIES = 'project skills, bodies and references';
 const FENCE = /^\s*(```+|~~~+)/;
 const CODE_SPAN = /`[^`\n]*`/g;
 const IMPORT = /(?:^|[\s(])@((?:\.{1,2}\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.@-]+)*)/g;
-const BLOCK_SCALAR = /^[>|][+-]?\d?$/;
-
-/** The lines between the `---` markers at the top of a file, or null when there is no closed block. */
-export function frontmatterLines(lines: readonly string[]): string[] | null {
-    if (!lines.length || strip(lines[0]!) !== '---') {
-        return null;
-    }
-    for (let i = 1; i < lines.length; i++) {
-        if (strip(lines[i]!) === '---') {
-            return lines.slice(1, i);
-        }
-    }
-    return null;
-}
-
-/**
- * The text of a top-level frontmatter key, with a block scalar (`>`, `|`) or a
- * value continued on indented lines joined into one string. `line` counts from
- * the top of the file. Null when the key is absent.
- */
-export function frontmatterText(block: readonly string[], key: string): { value: string; line: number } | null {
-    for (let i = 0; i < block.length; i++) {
-        const line = block[i]!;
-        if (!line.startsWith(`${key}:`)) {
-            continue;
-        }
-        const first = strip(line.slice(key.length + 1));
-        const continuation: string[] = [];
-        for (let j = i + 1; j < block.length && (/^\s/.test(block[j]!) || !strip(block[j]!)); j++) {
-            continuation.push(strip(block[j]!));
-        }
-        let value: string;
-        if (BLOCK_SCALAR.test(first)) {
-            value = strip(continuation.join(first.startsWith('|') ? '\n' : ' '));
-        } else {
-            value = strip([first, ...continuation.filter(part => part)].join(' '));
-            const quote = value[0];
-            if (value.length >= 2 && (quote === '"' || quote === '\'') && value.endsWith(quote)) {
-                value = value.slice(1, -1);
-            }
-        }
-        return { value, line: i + 2 };
-    }
-    return null;
-}
 
 /** The files an always-loaded file pulls in with `@path`, outside code. */
 function imports(text: string, from: string, tree: Tree): string[] {
@@ -336,8 +291,8 @@ export function takeInventory(tree: Tree, layout: Layout): Inventory {
             add(rel, kind, true);
             pending.push({ rel, depth: 0 });
         } else if (kind === 'rule') {
-            const block = frontmatterLines(splitLines(tree.read(rel) ?? ''));
-            const scoped = block !== null && Boolean(frontmatterText(block, 'paths')?.value);
+            const [frontmatter] = parseFrontmatter(splitLines(tree.read(rel) ?? ''));
+            const scoped = Boolean(frontmatter?.get('paths')?.values.length);
             add(rel, kind, !scoped);
             if (!scoped) {
                 pending.push({ rel, depth: 0 });
@@ -381,16 +336,16 @@ export function takeInventory(tree: Tree, layout: Layout): Inventory {
         for (const rel of members) {
             add(rel, 'skill', false);
         }
-        const block = frontmatterLines(splitLines(tree.read(main) ?? ''));
-        const name = block && frontmatterText(block, 'name');
-        const description = block && frontmatterText(block, 'description');
+        const [frontmatter] = parseFrontmatter(splitLines(tree.read(main) ?? ''));
+        const name = frontmatter?.get('name');
+        const description = frontmatter?.get('description');
         skills.push({
             dir,
-            name: name?.value || null,
+            name: name?.values[0] ?? null,
             nameLine: name?.line ?? 1,
-            description: description?.value || null,
+            description: description?.values[0] ?? null,
             descriptionLine: description?.line ?? 1,
-            hasFrontmatter: block !== null,
+            hasFrontmatter: frontmatter !== null,
             files: members
         });
     }

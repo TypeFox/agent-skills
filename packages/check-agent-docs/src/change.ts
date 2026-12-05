@@ -51,53 +51,50 @@ export function resolveBase(root: string, revision: string): string | null {
     return merge !== null && merge.status === 0 && merge.stdout.trim() ? merge.stdout.trim() : commit.stdout.trim();
 }
 
-const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 const MAX_UNTRACKED_BYTES = 1024 * 1024;
+
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 /** The change from base to the working tree: staged, unstaged and untracked files together. */
 export function readChange(root: string, base: string): Change {
     const files: ChangedFile[] = [];
-    const diff = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
-        '--relative', '-M', '-U0', base, '--']);
-    let current: ChangedFile | null = null;
-    let header = false;
+    const diff = ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--relative',
+        '-M'];
+
+    // The names come from the list that separates them with NUL. In a patch
+    // header git quotes a name or appends a tab to it, depending on its
+    // characters, and `a/x b/y` cannot be split when a name holds a space.
+    const names = git(root, [...diff, '--name-status', '-z', base, '--']);
+    const fields = names !== null && names.status === 0 ? names.stdout.split('\0') : [];
+    for (let i = 0; i + 1 < fields.length;) {
+        const status = fields[i++]!;
+        const first = fields[i++]!;
+        const current = status.startsWith('R') || status.startsWith('C') ? fields[i++] ?? first : first;
+        files.push({
+            path: current, oldPath: first, deleted: status === 'D', added: [], removed: [], writtenLines: new Set()
+        });
+    }
+
+    // The patch lists the same files in the same order. Up to its first hunk a
+    // file's block is header; from there every line starts with `+`, `-` or
+    // `\`, so a changed line that looks like a header is not taken for one.
+    const patch = git(root, [...diff, '-U0', base, '--']);
+    let index = -1;
+    let inHunk = false;
     let line = 0;
-    for (const text of diff !== null && diff.status === 0 ? diff.stdout.split('\n') : []) {
+    for (const text of patch !== null && patch.status === 0 ? patch.stdout.split('\n') : []) {
+        const hunk = HUNK.exec(text);
         if (text.startsWith('diff --git ')) {
-            const names = /^diff --git a\/(.+) b\/(.+)$/.exec(text);
-            current = {
-                path: names?.[2] ?? '', oldPath: names?.[1] ?? '', deleted: false, added: [], removed: [],
-                writtenLines: new Set()
-            };
-            files.push(current);
-            header = true;
-        } else if (current === null) {
-            continue;
-        } else if (header) {
-            if (text.startsWith('rename from ')) {
-                current.oldPath = text.slice('rename from '.length);
-            } else if (text.startsWith('rename to ')) {
-                current.path = text.slice('rename to '.length);
-            } else if (text.startsWith('deleted file mode')) {
-                current.deleted = true;
-            } else if (text.startsWith('--- a/')) {
-                current.oldPath = text.slice('--- a/'.length);
-            } else if (text.startsWith('+++ b/')) {
-                current.path = text.slice('+++ b/'.length);
-            } else if (HUNK.test(text)) {
-                header = false;
-                line = Number(HUNK.exec(text)![1]);
-            }
-            if (current.deleted) {
-                current.path = current.oldPath;
-            }
-        } else if (HUNK.test(text)) {
-            line = Number(HUNK.exec(text)![1]);
-        } else if (text.startsWith('+')) {
-            current.added.push(text.slice(1));
-            current.writtenLines.add(line++);
-        } else if (text.startsWith('-')) {
-            current.removed.push(text.slice(1));
+            index++;
+            inHunk = false;
+        } else if (hunk) {
+            inHunk = true;
+            line = Number(hunk[1]);
+        } else if (inHunk && text.startsWith('+')) {
+            files[index]?.added.push(text.slice(1));
+            files[index]?.writtenLines.add(line++);
+        } else if (inHunk && text.startsWith('-')) {
+            files[index]?.removed.push(text.slice(1));
         }
     }
 

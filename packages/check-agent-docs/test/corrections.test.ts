@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { suite, test } from 'node:test';
+import { readChange } from '../src/change.ts';
 import { CORRECTION_CAP } from '../src/corrections.ts';
 import { commitAll, gitIn, hasGit, inspect, runMain, tmp, write } from './helpers.ts';
 
@@ -157,6 +158,40 @@ suite('correction prompt', needsGit, () => {
         assert.ok(run.out.includes(
             '  docs/ARCHITECTURE.md:5 — `^6.1.3` — the change removes this from the lines it edits'));
         assert.ok(!runMain(['--report', root]).out.includes('Correction prompt'));
+    });
+});
+
+suite('reading a change', needsGit, () => {
+    test('renames, deletions, new files, odd names, and lines that look like diff headers', () => {
+        const root = repo();
+        const kept = Array.from({ length: 12 }, (_, index) => `kept line ${index}\n`).join('');
+        write(root, 'sql/all queries.sql', `-- limit\nselect 1;\n++ odd\n${kept}`);
+        write(root, 'old.ts', 'gone\n');
+        commitAll(root, 'more files');
+        write(root, 'sql/all queries.sql', `-- no limit\nselect 2;\n+++ odder\n${kept}`);
+        gitIn(root, 'mv', 'sql/all queries.sql', 'sql/queries.sql');
+        gitIn(root, 'rm', '-q', 'old.ts');
+        write(root, 'untracked.ts', 'fresh\n');
+        write(root, 'a "quoted" näme.ts', 'one\ntwo\n');
+        gitIn(root, 'add', '-N', 'a "quoted" näme.ts');
+        const files = readChange(root, 'HEAD').files
+            .map(file => ({ ...file, writtenLines: [...file.writtenLines] }));
+        assert.deepEqual(files, [
+            {
+                path: 'a "quoted" näme.ts', oldPath: 'a "quoted" näme.ts', deleted: false, added: ['one', 'two'],
+                removed: [], writtenLines: [1, 2]
+            },
+            { path: 'old.ts', oldPath: 'old.ts', deleted: true, added: [], removed: ['gone'], writtenLines: [] },
+            {
+                path: 'sql/queries.sql', oldPath: 'sql/all queries.sql', deleted: false,
+                added: ['-- no limit', 'select 2;', '+++ odder'], removed: ['-- limit', 'select 1;', '++ odd'],
+                writtenLines: [1, 2, 3]
+            },
+            {
+                path: 'untracked.ts', oldPath: 'untracked.ts', deleted: false, added: ['fresh'], removed: [],
+                writtenLines: [1]
+            }
+        ]);
     });
 });
 

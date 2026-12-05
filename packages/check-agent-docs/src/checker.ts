@@ -12,7 +12,9 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { closestMatch } from './difflib.ts';
+import { closest, distance } from 'fastest-levenshtein';
+import { slug } from 'github-slugger';
+import { type Frontmatter, parseFrontmatter } from './frontmatter.ts';
 import type { Level, RuleId } from './rules.ts';
 import {
     afterLastDot, B_END, B_START, compareText, hasAny, lstrip, lstripChars, rstrip, rstripChars,
@@ -50,10 +52,14 @@ export const DOC_NAMES = new Set(['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'
 const INTERPRETERS = new Set(['python', 'python3', 'node', 'bash', 'sh', 'ruby']);
 
 const INLINE_CODE = /`([^`\n]+)`/g;
+/** A code span opened by any number of backticks, as in `` `x` ``. */
+export const ANY_CODE_SPAN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/g;
 const MD_LINK = new RegExp(`\\[[^\\]]*\\]\\(([^)${WS}]+)\\)`, 'g');
 const ADR_STATUSES = new Set(['proposed', 'accepted', 'superseded']);
 const ADR_REF = new RegExp(`${B_START}ADR-?(\\d{1,6})${B_END}`, 'giu');
-const HEADING = new RegExp(`^ {0,3}#{1,6}[${WS}]+(.+?)[${WS}]*#*[${WS}]*$`);
+// A heading may sit in a block quote or a list item, and GitHub gives it an anchor there too.
+const HEADING = new RegExp(
+    `^ {0,3}(?:>[${WS}]*|(?:[-*+]|\\d{1,9}[.)])[${WS}]+)*#{1,6}[${WS}]+(.+?)[${WS}]*#*[${WS}]*$`);
 const SETEXT_UNDERLINE = new RegExp(`^ {0,3}(=+|-+)[${WS}]*$`);
 const HTML_ID = /(?:id|name)="([^"]+)"/g;
 const FENCE = new RegExp(`^[${WS}]*(\`\`\`+|~~~+)[${WS}]*([${W}]*)`, 'u');
@@ -144,60 +150,15 @@ export interface Skip {
     reason: string;
 }
 
-export interface FrontmatterEntry {
-    values: string[];
-    line: number;
-}
-export type Frontmatter = Map<string, FrontmatterEntry>;
-
 /**
- * A minimal parser for a YAML subset: flat keys with scalar, [inline] list or
- * dash-list values, plus comments. Returns the entries and the closing line, or
- * [null, 0] when the file has no terminated frontmatter block. It is not a YAML
- * implementation on purpose: the lifecycle checks need flat keys only, and a
- * parser would be the package's first dependency.
+ * The anchor ids GitHub may render for a heading: the slug of its text without
+ * the inline markup. An underscore is emphasis in `_note_` and a character in
+ * `my_var`. Telling the two apart takes a Markdown parser, so both readings
+ * count: the extra anchor can only silence a finding.
  */
-export function parseFrontmatter(lines: readonly string[]): [Frontmatter | null, number] {
-    if (!lines.length || strip(lines[0]!) !== '---') {
-        return [null, 0];
-    }
-    const data: Frontmatter = new Map();
-    let key: string | null = null;
-    for (let index = 1; index < lines.length; index++) {
-        const raw = lines[index]!;
-        const lineno = index + 1;
-        if (strip(raw) === '---') {
-            return [data, lineno];
-        }
-        const line = rstrip(raw.replace(TRAILING_COMMENT, ''));
-        if (!strip(line) || lstrip(line).startsWith('#')) {
-            continue;
-        }
-        const keyValue = KEY_VALUE.exec(line);
-        const dashItem = DASH_ITEM.exec(line);
-        if (keyValue) {
-            key = keyValue[1]!;
-            const value = strip(keyValue[2]!);
-            if (value.startsWith('[') && value.endsWith(']')) {
-                const items = value.slice(1, -1).split(',').map(v => stripChars(strip(v), '\'"'));
-                data.set(key, { values: items.filter(v => v), line: lineno });
-            } else {
-                data.set(key, { values: value ? [stripChars(value, '\'"')] : [], line: lineno });
-            }
-        } else if (dashItem && key !== null) {
-            data.get(key)!.values.push(stripChars(strip(dashItem[1]!), '\'"'));
-        }
-    }
-    return [null, 0]; // unterminated: the file is treated as having no frontmatter
-}
-
-/** The anchor id GitHub renders for a heading: inline markup stripped, lowercased, punctuation dropped. */
-export function githubSlug(text: string): string {
-    let slug = text.replaceAll('`', '');
-    slug = slug.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-    slug = slug.replace(/[*_]{1,3}/g, '');
-    slug = strip(slug).toLowerCase().replace(new RegExp(`[^${W}\\- ]`, 'gu'), '');
-    return slug.replaceAll(' ', '-');
+export function headingAnchors(text: string): string[] {
+    const plain = text.replaceAll('`', '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replaceAll('*', '');
+    return [slug(strip(plain.replaceAll('_', ''))), slug(strip(plain))];
 }
 
 /**
@@ -223,11 +184,11 @@ export function collectAnchors(lines: readonly string[], frontmatterEnd: number)
         }
         const heading = HEADING.exec(line);
         if (heading) {
-            anchors.add(githubSlug(heading[1]!));
+            headingAnchors(heading[1]!).forEach(anchor => anchors.add(anchor));
         } else if (SETEXT_UNDERLINE.test(line) && strip(previous)) {
             // This may also be a thematic break after a paragraph. The extra
             // anchor that misreading adds can only silence a finding.
-            anchors.add(githubSlug(previous));
+            headingAnchors(previous).forEach(anchor => anchors.add(anchor));
         }
         for (const id of line.matchAll(HTML_ID)) {
             anchors.add(id[1]!.toLowerCase());
@@ -454,9 +415,16 @@ export function firstSegmentAnchored(token: string, root: string, docDir: string
     return token.startsWith('./') || isDir(join(root, segment)) || isDir(join(docDir, segment));
 }
 
+/**
+ * The nearest existing name, offered when the edits between the two are at
+ * most a quarter of their characters taken together: one edit in a name of
+ * two characters or more, two in `tset` for `test`, not `build` for `deploy`.
+ */
 function suggest(name: string, pool: Iterable<string> | null | undefined): string {
-    const close = closestMatch(name, pool ?? []);
-    return close === undefined ? '' : ` (closest existing: "${close}")`;
+    const names = [...(pool ?? [])];
+    const close = names.length ? closest(name, names) : name;
+    const near = close !== name && 4 * distance(name, close) <= name.length + close.length;
+    return near ? ` (closest existing: "${close}")` : '';
 }
 
 function markdownFiles(dir: string): string[] {
@@ -628,7 +596,8 @@ export class Checker {
                     this.checkPath(span, rel, lineno, docDir);
                 }
             }
-            for (const m of line.matchAll(MD_LINK)) {
+            // A link inside a code span shows link syntax; it is not a link.
+            for (const m of line.replace(ANY_CODE_SPAN, '').matchAll(MD_LINK)) {
                 const target = m[1]!;
                 if (target.startsWith('#')) {
                     this.checkAnchor(target, rel, lineno, anchors);

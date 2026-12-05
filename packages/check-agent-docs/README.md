@@ -2,15 +2,24 @@
 
 Checks the docs a coding agent reads in a repository: `AGENTS.md`, `CLAUDE.md` and their variants, the documents under `docs/`, and project skills. An agent copies a command from these files verbatim and follows a path literally. Nothing executes prose, so a renamed script or a removed make target stays in the docs until a session runs into it. The docs also only grow: each session adds a paragraph, and no session notices the copy, the orphaned file or the dated addendum it leaves behind. This check finds both kinds of fault mechanically.
 
-It has no runtime dependencies and needs Node 20 or later. The checks on a change also need git.
+It needs Node 20 or later. The checks on a change also need git.
+
+In a repository with a `package.json`, install it as a dev dependency. The repository's lock file then fixes the checker and the libraries it uses, and an update arrives as a change to that file:
 
 ```sh
-npx check-agent-docs@0.1.0            # check the repository in the current directory
-npx check-agent-docs@0.1.0 path/to/repo
-npx check-agent-docs@0.1.0 AGENTS.md docs/ARCHITECTURE.md   # check what specific files cite
+npm install --save-dev check-agent-docs
+npx --no-install check-agent-docs             # check the repository in the current directory
+npx --no-install check-agent-docs path/to/repo
+npx --no-install check-agent-docs AGENTS.md docs/ARCHITECTURE.md   # check what specific files cite
 ```
 
-Call it at an exact version in a verification command or a CI job, so that every session and every CI run uses the same checks.
+`--no-install` keeps `npx` from downloading anything: where the dependencies are not installed, the call fails instead of fetching a copy the lock file does not know. Write the flag as shown. After its newer spelling `--no`, `npx` takes the command's name for the flag's value and reads the options that follow as npm's own: npm 10 then drops `--strict` without a word, and npm 12 refuses the call. `npx --no -- check-agent-docs` and `npm exec --no -- check-agent-docs` are safe too. With yarn, `yarn run check-agent-docs` runs the installed copy.
+
+In a repository without a `package.json`, call an exact version in the verification command and the CI job, so that every session and every CI run uses the same checks:
+
+```sh
+npx check-agent-docs@0.1.0
+```
 
 ## What a doc cites
 
@@ -34,7 +43,7 @@ Each finding has three parts: what is wrong, why it matters, and what to do inst
   Fix: correct the doc to a script that exists, or add the missing script to package.json.
 ```
 
-The matcher prefers a missed finding to a false one. It skips tokens with placeholders (`<...>`, `{...}`, `$VAR`, `*`), URLs, absolute paths and paths under build-output directories (`dist/`, `build/`, `node_modules/` and similar). It skips a path whose first segment is not a directory of the repository, because `application/json` has the same shape. It skips an extension-less `./name` in prose that resolves nowhere, because that is how docs cite import specifiers; in command position `./name` is still judged. A bare filename without a slash (`Makefile`) is never checked.
+The matcher prefers a missed finding to a false one. It skips link syntax that a doc quotes in a code span. It skips tokens with placeholders (`<...>`, `{...}`, `$VAR`, `*`), URLs, absolute paths and paths under build-output directories (`dist/`, `build/`, `node_modules/` and similar). It skips a path whose first segment is not a directory of the repository, because `application/json` has the same shape. It skips an extension-less `./name` in prose that resolves nowhere, because that is how docs cite import specifiers; in command position `./name` is still judged. A bare filename without a slash (`Makefile`) is never checked.
 
 A clean run therefore shows that nothing cited is verifiably dead. It does not show that the docs are complete. The summary line counts the tokens that were seen and not judged, and `--verbose` lists each one with the reason.
 
@@ -111,7 +120,7 @@ If the filters remove every doc that was found, the run does not pass quietly: d
 |---|---|
 | `--strict` | A warning fails the run. |
 | `-v`, `--verbose` | Lists the tokens that were seen and not judged, and every line of the correction prompt. |
-| `--exclude GLOB` | Skips discovered docs whose path, relative to the root, matches the glob. Repeatable; `*` also crosses `/`. Use it for fixtures that are broken on purpose. |
+| `--exclude GLOB` | Skips discovered docs whose path, relative to the root, matches the glob. Repeatable. The syntax is that of [picomatch](https://github.com/micromatch/picomatch#globbing-features), and `*` also crosses `/`. Use it for fixtures that are broken on purpose. |
 | `--require-docs` | Fails when no agent docs are found, or when none are left after filtering. Use it in CI, where losing the docs must not turn the gate green. |
 | `--budget-always-loaded BYTES` | Fails when the always-loaded set holds more bytes. |
 | `--budget-all BYTES` | Fails when all agent docs together hold more bytes. |
@@ -126,15 +135,29 @@ Exit status: `0` when the docs hold, `1` on at least one error, `2` on a usage e
 
 ## Development
 
-The sources are TypeScript and run without a build on Node 22.18 or later, so the checks can be tried from a clone:
+The sources are TypeScript. Once the dependencies are installed they run without a build on Node 22.18 or later, so the checks can be tried from a clone:
 
 ```sh
-node src/cli.ts path/to/repo
 npm ci
+node src/cli.ts path/to/repo
 npm run typecheck
 npm test            # node:test, one file per area under test/
 npm run build       # dist/, the published form
 ```
+
+The checks are this package's own code. Where an established library does a part of the job, the package uses it:
+
+| Library | Used for |
+|---|---|
+| [commander](https://github.com/tj/commander.js) | the options, the usage text and the usage errors |
+| [yaml](https://eemeli.org/yaml/) | the frontmatter of ADRs, rules and skills |
+| [picomatch](https://github.com/micromatch/picomatch) | the `--exclude` globs |
+| [fastest-levenshtein](https://github.com/ka-weihe/fastest-levenshtein) | the existing name a message offers for a mistyped one |
+| [github-slugger](https://github.com/Flet/github-slugger) | the anchor GitHub renders for a heading |
+
+Each library is declared with a tilde range, which accepts its bugfix releases and nothing else. The lock file is not part of the published package, so `npx check-agent-docs@<version>` resolves these ranges anew: a fix in a library reaches such a run without a release of this package, and a library's new features or its next major do not. In a repository that installs the package, its own lock file fixes every version. None of the libraries has dependencies of its own, and a test fails when one comes in that does, so that a wider install is a decision. A library also has to support the Node version in `engines`: the CI job installs the packed tarball on that version and fails when one does not. `test/package.test.ts` fails when the sources import a library that `package.json` does not declare, or the reverse, and when a library is declared with another kind of range.
+
+Markdown is scanned line by line with the package's own patterns, not parsed. That reads fenced blocks, code spans, links and headings as they occur in agent docs; it misses a code span that wraps across two lines, a reference-style link and a link with a title, and after a fence line that has no partner inside a longer fence it reads the rest of the document as code.
 
 A test builds a small repository in a temporary directory and asserts on the rule and level of a finding and the token it cites, not on the wording of its message. `test/rules.test.ts` holds one broken repository per rule, and pins the three parts of a message. The rules are listed in `src/rules.ts`.
 

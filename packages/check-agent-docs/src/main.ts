@@ -2,6 +2,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { Command, CommanderError, InvalidArgumentError } from 'commander';
 import { inWorkTree, readChange, resolveBase, trackedFiles } from './change.ts';
 import { Checker, type Finding, renderFinding, type Skip } from './checker.ts';
 import { type Correction, findCorrections, renderCorrections } from './corrections.ts';
@@ -14,50 +15,6 @@ import { splitLines } from './text.ts';
 
 export const TOOL = 'check-agent-docs';
 
-const USAGE = `usage: ${TOOL} [options] [REPO_ROOT | FILE.md ...]
-
-Check the docs a coding agent reads: that what they cite exists, and that the
-docs as a set stay within budget, can be found and say each thing once.
-
-  ${TOOL} [REPO_ROOT]            discover and check agent docs (default: .)
-  ${TOOL} FILE.md [FILE.md ...]  check what specific files cite
-
-options:
-  --strict          treat warnings (PATH lookups, a missing Makefile, unverified
-                    generalizations, dated sections) as errors
-  -v, --verbose     also list the tokens that were seen but not judged (unanchored
-                    paths, build-directory paths, unresolvable workspaces, cross-repo
-                    references without a sibling checkout): the coverage boundary a
-                    clean run says nothing about. Lists every line of the
-                    correction prompt as well
-  --exclude GLOB    skip discovered docs whose repo-relative path matches this glob
-                    (repeatable; * also crosses '/'); files named explicitly are
-                    never excluded
-  --require-docs    fail when no agent docs are found or none survive filtering, for
-                    CI gates, where losing the docs must not turn the gate green
-  --budget-always-loaded BYTES
-                    fail when the files every session loads, with the descriptions
-                    of the project skills, hold more bytes than this
-  --budget-all BYTES
-                    fail when all agent docs together hold more bytes than this.
-                    Without a budget the sizes are printed and nothing fails
-  --base REV        measure the change from where REV and HEAD part to the working
-                    tree: the growth of the docs, and the correction prompt
-                    (default: HEAD, which is the uncommitted work)
-  --report          print the volume table and one NOT DELIVERABLE line per hard
-                    failure, in place of the findings
-  --docs-dir DIR    the agent-docs path, relative to the root (default: docs)
-  --plans-dir DIR   the plan store, whose files must not stay tracked
-                    (default: .plan)
-  --skills-dir DIR  a folder of project skills (repeatable; default:
-                    .claude/skills and .agents/skills)
-  --version         print the version
-  -h, --help        print this help
-
-exit status: 0 the docs hold, 1 at least one error, 2 usage error,
-             3 a plan file is still tracked and nothing else fails
-`;
-
 export interface Io {
     stdout: (text: string) => void;
     stderr: (text: string) => void;
@@ -65,82 +22,71 @@ export interface Io {
 }
 
 interface Options {
-    paths: string[];
-    strict: boolean;
-    verbose: boolean;
-    exclude: string[];
-    requireDocs: boolean;
-    report: boolean;
-    base: string | null;
-    budgets: Budgets;
-    docsDir: string | null;
-    plansDir: string | null;
-    skillsDirs: string[];
-    help: boolean;
-    version: boolean;
+    strict?: boolean;
+    verbose?: boolean;
+    exclude?: string[];
+    requireDocs?: boolean;
+    budgetAlwaysLoaded?: number;
+    budgetAll?: number;
+    base?: string;
+    report?: boolean;
+    docsDir: string;
+    plansDir: string;
+    skillsDir?: string[];
 }
-
-const FLAGS: Record<string, 'strict' | 'verbose' | 'requireDocs' | 'report' | 'help' | 'version'> = {
-    '--strict': 'strict', '--verbose': 'verbose', '-v': 'verbose', '--require-docs': 'requireDocs',
-    '--report': 'report', '--help': 'help', '-h': 'help', '--version': 'version'
-};
-const VALUE_OPTIONS = ['--exclude', '--budget-always-loaded', '--budget-all', '--base', '--docs-dir', '--plans-dir',
-    '--skills-dir'];
 
 function directory(value: string): string {
     return value.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
 }
 
-function parseArgs(argv: readonly string[]): Options | string {
-    const options: Options = {
-        paths: [], strict: false, verbose: false, exclude: [], requireDocs: false, report: false, base: null,
-        budgets: { alwaysLoaded: null, all: null }, docsDir: null, plansDir: null, skillsDirs: [], help: false,
-        version: false
-    };
-    for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i]!;
-        if (arg === '--') {
-            options.paths.push(...argv.slice(i + 1));
-            break;
-        }
-        const flag = FLAGS[arg];
-        if (flag !== undefined) {
-            options[flag] = true;
-            continue;
-        }
-        const name = VALUE_OPTIONS.find(option => arg === option || arg.startsWith(`${option}=`));
-        if (name === undefined) {
-            if (arg.startsWith('-') && arg !== '-') {
-                return `unrecognized arguments: ${arg}`;
-            }
-            options.paths.push(arg);
-            continue;
-        }
-        const value = arg === name ? argv[++i] : arg.slice(name.length + 1);
-        if (value === undefined) {
-            return `argument ${name}: expected one argument`;
-        }
-        if (name === '--exclude') {
-            options.exclude.push(value);
-        } else if (name === '--base') {
-            options.base = value;
-        } else if (name === '--docs-dir') {
-            options.docsDir = directory(value);
-        } else if (name === '--plans-dir') {
-            options.plansDir = directory(value);
-        } else if (name === '--skills-dir') {
-            options.skillsDirs.push(directory(value));
-        } else {
-            if (!/^\d+$/.test(value)) {
-                return `argument ${name}: expected a number of bytes, got "${value}"`;
-            }
-            options.budgets[name === '--budget-all' ? 'all' : 'alwaysLoaded'] = Number(value);
-        }
+function bytes(value: string): number {
+    if (!/^\d+$/.test(value)) {
+        throw new InvalidArgumentError('Expected a number of bytes.');
     }
-    if (!options.paths.length) {
-        options.paths.push('.');
-    }
-    return options;
+    return Number(value);
+}
+
+function collect(value: string, previous: string[] = []): string[] {
+    return [...previous, value];
+}
+
+function command(out: Io['stdout'], err: Io['stderr']): Command {
+    return new Command(TOOL)
+        .usage('[options] [REPO_ROOT | FILE.md ...]')
+        .description('Check the docs a coding agent reads: that what they cite exists, and that the docs as a set '
+            + 'stay within budget, can be found and say each thing once.')
+        .argument('[paths...]', 'a repository root, to discover and check its agent docs (default: the current '
+            + 'directory), or Markdown files, to check what these files cite')
+        .option('--strict', 'treat warnings (PATH lookups, a missing Makefile, unverified generalizations, dated '
+            + 'sections) as errors')
+        .option('-v, --verbose', 'also list the tokens that were seen but not judged (unanchored paths, '
+            + 'build-directory paths, unresolvable workspaces, cross-repo references without a sibling checkout): '
+            + 'the coverage boundary a clean run says nothing about. Lists every line of the correction prompt as well')
+        .option('--exclude <glob>', 'skip discovered docs whose repo-relative path matches this glob (repeatable; '
+            + '* also crosses "/"); files named explicitly are never excluded', collect)
+        .option('--require-docs', 'fail when no agent docs are found or none survive filtering, for CI gates, where '
+            + 'losing the docs must not turn the gate green')
+        .option('--budget-always-loaded <bytes>', 'fail when the files every session loads, with the descriptions '
+            + 'of the project skills, hold more bytes than this', bytes)
+        .option('--budget-all <bytes>', 'fail when all agent docs together hold more bytes than this. Without a '
+            + 'budget the sizes are printed and nothing fails', bytes)
+        .option('--base <rev>', 'measure the change from where this revision and HEAD part to the working tree: the '
+            + 'growth of the docs, and the correction prompt (default: HEAD, which is the uncommitted work)')
+        .option('--report', 'print the volume table and one NOT DELIVERABLE line per hard failure, in place of the '
+            + 'findings')
+        .option('--docs-dir <dir>', 'the agent-docs path, relative to the root', directory, DEFAULT_LAYOUT.docsDir)
+        .option('--plans-dir <dir>', 'the plan store, whose files must not stay tracked', directory,
+            DEFAULT_LAYOUT.plansDir)
+        .option('--skills-dir <dir>', 'a folder of project skills (repeatable; default: '
+            + `${DEFAULT_LAYOUT.skillsDirs.join(' and ')})`, (value, previous?: string[]) => collect(directory(value),
+            previous))
+        .version(packageVersion(), '--version', 'print the version')
+        .helpOption('-h, --help', 'print this help')
+        .addHelpText('after', '\nExit status: 0 the docs hold, 1 at least one error, 2 usage error,\n'
+            + '3 a plan file is still tracked and nothing else fails.')
+        .showHelpAfterError(`(${TOOL} --help lists the options)`)
+        .exitOverride()
+        .configureOutput({ writeOut: out, writeErr: err });
 }
 
 function resolve(cwd: string, target: string): string {
@@ -216,27 +162,27 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
     const cwd = io.cwd ?? process.cwd();
     const print = (text = ''): void => out(`${text}\n`);
 
-    const options = parseArgs(argv);
-    if (typeof options === 'string') {
-        err(`${USAGE}\n${TOOL}: error: ${options}\n`);
-        return 2;
+    // Help and the version exit with 0, every other parse error is a usage error.
+    const program = command(out, err);
+    try {
+        program.parse([...argv], { from: 'user' });
+    } catch (error) {
+        if (error instanceof CommanderError) {
+            return error.exitCode === 0 ? 0 : 2;
+        }
+        throw error;
     }
-    if (options.help) {
-        out(USAGE);
-        return 0;
-    }
-    if (options.version) {
-        print(packageVersion());
-        return 0;
-    }
+    const options = program.opts<Options>();
+    const { strict = false, verbose = false, requireDocs = false, exclude = [] } = options;
+    const budgets: Budgets = { alwaysLoaded: options.budgetAlwaysLoaded ?? null, all: options.budgetAll ?? null };
 
     const layout: Layout = {
-        docsDir: options.docsDir ?? DEFAULT_LAYOUT.docsDir,
-        plansDir: options.plansDir ?? DEFAULT_LAYOUT.plansDir,
-        skillsDirs: options.skillsDirs.length ? options.skillsDirs : DEFAULT_LAYOUT.skillsDirs,
-        exclude: options.exclude
+        docsDir: options.docsDir,
+        plansDir: options.plansDir,
+        skillsDirs: options.skillsDir ?? DEFAULT_LAYOUT.skillsDirs,
+        exclude
     };
-    const paths = options.paths.map(target => resolve(cwd, target));
+    const paths = (program.args.length ? program.args : ['.']).map(target => resolve(cwd, target));
     const wholeRepository = paths.length === 1 && Boolean(stat(paths[0]!)?.isDirectory());
     let root: string;
     let docs: string[];
@@ -244,15 +190,14 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
     let gitignored = 0;
     if (wholeRepository) {
         root = paths[0]!;
-        ({ docs, excluded, gitignored } = discoverDocs(root, options.exclude, layout.docsDir));
+        ({ docs, excluded, gitignored } = discoverDocs(root, exclude, layout.docsDir));
     } else {
         const missing = paths.filter(target => !stat(target)?.isFile());
         if (missing.length) {
             err(`error: not a file: ${missing.join(', ')}\n`);
             return 2;
         }
-        if (options.report || options.base !== null || options.budgets.alwaysLoaded !== null
-            || options.budgets.all !== null) {
+        if (options.report || options.base !== undefined || budgets.alwaysLoaded !== null || budgets.all !== null) {
             err('error: --report, --base and the budgets apply to a repository; name its root, not single files\n');
             return 2;
         }
@@ -265,7 +210,7 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
     let base: string | null = null;
     if (wholeRepository) {
         const hasGit = inWorkTree(root);
-        if (options.base !== null) {
+        if (options.base !== undefined) {
             base = hasGit ? resolveBase(root, options.base) : null;
             if (base === null) {
                 const reason = hasGit ? 'git knows no such revision here' : `${root} is not a git work tree`;
@@ -300,15 +245,15 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
                 + '  Why this matters: the run passes without having checked anything, which reads as a clean '
                 + 'gate.\n'
                 + '  Fix: narrow the --exclude globs if that was not intended.');
-            if (options.strict || options.requireDocs) {
-                const flag = options.requireDocs ? '--require-docs' : '--strict';
+            if (strict || requireDocs) {
+                const flag = requireDocs ? '--require-docs' : '--strict';
                 print(`Result: FAIL — nothing was checked (${flag}).`);
                 return 1;
             }
             print('Result: OK — nothing was checked.');
             return 0;
         }
-        if (options.requireDocs) {
+        if (requireDocs) {
             print(`✖ ${root} — no agent docs found, and --require-docs is set.\n`
                 + '  Why this matters: this gate exists because the repo is supposed to have agent docs; without '
                 + '--require-docs, deleting or renaming the last one would return the gate to \'nothing to check\' '
@@ -327,7 +272,7 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
         checker.checkFile(doc);
     }
     const repo = wholeRepository
-        ? checkRepository(root, docs, layout, options.budgets, base, options.base ?? 'HEAD') : null;
+        ? checkRepository(root, docs, layout, budgets, base, options.base ?? 'HEAD') : null;
     const findings = [...checker.findings, ...(repo?.findings ?? [])];
 
     // A tracked plan is the expected state while a task runs, so it is kept
@@ -338,32 +283,32 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
     const warnings = findings.filter(f => f.level === 'warning');
 
     if (options.report && repo) {
-        return report(print, repo, [...errors, ...plan], warnings, options.strict);
+        return report(print, repo, [...errors, ...plan], warnings, strict);
     }
 
     for (const finding of [...errors, ...plan, ...warnings]) {
         print(`${renderFinding(finding)}\n`);
     }
-    if (options.verbose && checker.skipped.length) {
+    if (verbose && checker.skipped.length) {
         printSkipped(print, checker.skipped);
     }
     if (repo) {
-        const prompt = renderCorrections(repo.corrections, options.verbose);
+        const prompt = renderCorrections(repo.corrections, verbose);
         if (prompt.length) {
             print(`${prompt.join('\n')}\n`);
         }
-        print(renderSizes(repo.inventory, repo.base, repo.baseLabel, options.budgets));
+        print(renderSizes(repo.inventory, repo.base, repo.baseLabel, budgets));
     }
     let summary = `${TOOL}: ${docs.length} doc(s), ${checker.checked} reference(s) checked — `
         + `${errors.length + plan.length} error(s), ${warnings.length} warning(s)`;
     if (checker.skipped.length) {
         summary += `, ${checker.skipped.length} token(s) not judged`;
-        if (!options.verbose) {
+        if (!verbose) {
             summary += ' (--verbose lists them)';
         }
     }
     print(`${summary}.`);
-    if (errors.length || (options.strict && warnings.length)) {
+    if (errors.length || (strict && warnings.length)) {
         print('Result: FAIL — the agent docs do not hold as they stand. Each finding above names its fix; make it '
             + 'in the docs or in the repository, so that later sessions do not inherit the fault.');
         return 1;

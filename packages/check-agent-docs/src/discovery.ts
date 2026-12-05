@@ -3,8 +3,8 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import picomatch from 'picomatch';
 import { BUILD_DIRS } from './checker.ts';
-import { fnmatch } from './fnmatch.ts';
 import { compareText } from './text.ts';
 
 /** Run a git command under root. Null when git is missing or the call failed to start. */
@@ -129,6 +129,16 @@ export function gitIgnored(root: string, paths: readonly string[]): Set<string> 
     return new Set(result.stdout.split('\0').filter(rel => rel).map(rel => path.join(root, rel)));
 }
 
+/**
+ * Tells whether a path, relative to the root with forward slashes, matches one
+ * of the --exclude globs. `*` also crosses `/`, so `fixtures/*` covers a whole
+ * tree; `**`, `?`, `[a-z]` and `{a,b}` work as in a shell.
+ */
+export function excluder(globs: readonly string[]): (rel: string) => boolean {
+    const matchers = globs.map(glob => picomatch(glob, { bash: true, dot: true }));
+    return rel => matchers.some(matches => matches(rel));
+}
+
 export interface Discovery {
     docs: string[];
     /** Docs dropped by an --exclude glob, which is the user's own instruction. */
@@ -139,13 +149,8 @@ export interface Discovery {
 
 export function discoverDocs(root: string, excludes: readonly string[] = [], docsDir = 'docs'): Discovery {
     const candidates = candidateDocs(root, docsDir);
-    let kept = candidates;
-    if (excludes.length) {
-        kept = kept.filter(file => {
-            const rel = path.relative(root, file).split(path.sep).join('/');
-            return !excludes.some(pattern => fnmatch(rel, pattern));
-        });
-    }
+    const excluded = excluder(excludes);
+    const kept = candidates.filter(file => !excluded(path.relative(root, file).split(path.sep).join('/')));
     const ignored = gitIgnored(root, kept);
     return {
         docs: kept.filter(file => !ignored.has(file)),

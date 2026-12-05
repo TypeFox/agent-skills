@@ -7,9 +7,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { suite, test } from 'node:test';
 import {
-    firstSegmentAnchored, loadJustRecipes, loadMakeTargets, loadScripts, looksLikePath, parseFrontmatter,
+    firstSegmentAnchored, loadJustRecipes, loadMakeTargets, loadScripts, looksLikePath,
     pathExists, resolveAdr, splitCrossRepo
 } from '../src/checker.ts';
+import { parseFrontmatter } from '../src/frontmatter.ts';
 import { cited, errors, mkdir, runChecker, tmp, warnings, write } from './helpers.ts';
 
 suite('TestParseFrontmatter', () => {

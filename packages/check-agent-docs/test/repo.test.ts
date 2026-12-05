@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { suite, test } from 'node:test';
-import { classify, DEFAULT_LAYOUT, frontmatterLines, frontmatterText } from '../src/inventory.ts';
+import { parseFrontmatter } from '../src/frontmatter.ts';
+import { classify, DEFAULT_LAYOUT } from '../src/inventory.ts';
 import { commitAll, gitIn, hasGit, inspect, mkdir, prose, rules, runMain, tmp, write } from './helpers.ts';
 
 const needsGit = { skip: !hasGit() && 'git not available' };
@@ -49,35 +50,38 @@ suite('classify', () => {
     });
 });
 
-suite('frontmatter text', () => {
-    const read = (text: string, key: string): string | undefined =>
-        frontmatterText(frontmatterLines(text.split('\n'))!, key)?.value;
+suite('frontmatter values', () => {
+    const read = (text: string, key: string): string[] | undefined =>
+        parseFrontmatter(text.split('\n'))[0]?.get(key)?.values;
 
-    test('a plain value, and its line in the file', () => {
-        const block = frontmatterLines(['---', 'name: deploy', 'description: Deploys it.', '---', 'body'])!;
-        assert.deepEqual(frontmatterText(block, 'description'), { value: 'Deploys it.', line: 3 });
-        assert.equal(frontmatterText(block, 'license'), null);
-    });
-
-    test('a quoted value loses its quotes', () => {
-        assert.equal(read('---\ndescription: "Deploys: all of it."\n---', 'description'), 'Deploys: all of it.');
-    });
-
-    test('a folded block is joined with spaces, a literal block with line breaks', () => {
-        assert.equal(read('---\ndescription: >-\n  Deploys it.\n  Use for releases.\nname: x\n---', 'description'),
-            'Deploys it. Use for releases.');
-        assert.equal(read('---\ndescription: |\n  Deploys it.\n  Use for releases.\n---', 'description'),
-            'Deploys it.\nUse for releases.');
+    test('a folded block is one line of text, a literal block keeps its line breaks', () => {
+        assert.deepEqual(read('---\ndescription: >-\n  Deploys it.\n  Use for releases.\nname: x\n---', 'description'),
+            ['Deploys it. Use for releases.']);
+        assert.deepEqual(read('---\ndescription: |\n  Deploys it.\n  Use for releases.\n---', 'description'),
+            ['Deploys it.\nUse for releases.']);
     });
 
     test('a value continued on indented lines is one value', () => {
-        assert.equal(read('---\ndescription: Deploys it.\n  Use for releases.\nname: x\n---', 'description'),
-            'Deploys it. Use for releases.');
+        assert.deepEqual(read('---\ndescription: Deploys it.\n  Use for releases.\nname: x\n---', 'description'),
+            ['Deploys it. Use for releases.']);
     });
 
-    test('no closed block is no frontmatter', () => {
-        assert.equal(frontmatterLines(['---', 'name: x']), null);
-        assert.equal(frontmatterLines(['# Title']), null);
+    test('a scalar stays the text it was written as', () => {
+        assert.deepEqual(read('---\nsuperseded-by: 0007\ndate: 2026-11-03\n---', 'superseded-by'), ['0007']);
+        assert.deepEqual(read('---\nsuperseded-by: 0007\ndate: 2026-11-03\n---', 'date'), ['2026-11-03']);
+    });
+
+    test('an unquoted colon in a value does not lose the value', () => {
+        // Strict YAML reads a nested mapping here; the tools that load skills take the text.
+        assert.deepEqual(read('---\nname: deploy\ndescription: Use when: the user asks\n---', 'description'),
+            ['Use when: the user asks']);
+    });
+
+    test('the line of a key counts from the top of the file', () => {
+        const [data, end] = parseFrontmatter(
+            ['---', '# comment', 'name: deploy', 'description: Deploys it.', '---', 'x']);
+        assert.equal(data?.get('description')?.line, 4);
+        assert.equal(end, 5);
     });
 });
 
@@ -204,7 +208,8 @@ suite('budgets', () => {
     test('a budget that is no number of bytes is a usage error', () => {
         const run = runMain(['--budget-all', '10k', repo()]);
         assert.equal(run.status, 2);
-        assert.ok(run.err.includes('argument --budget-all: expected a number of bytes'));
+        assert.match(run.err, /--budget-all <bytes>.*'10k' is invalid\. Expected a number of bytes\./);
+        assert.equal(run.out, '');
     });
 });
 

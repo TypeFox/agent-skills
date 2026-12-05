@@ -29,16 +29,30 @@ jobs:
       # The tests run the TypeScript sources directly.
       - run: npm test
       - run: npm run build
-      # Prints what the tarball would hold; test/package.test.ts pins the manifest behind it.
-      - run: npm pack --dry-run --ignore-scripts
-      # The published build has to run on the oldest Node the package declares, and on this repository.
+      # Prints what the tarball holds; test/package.test.ts pins the manifest behind it.
+      - run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      # The published form has to run on the oldest Node the package declares. The tarball is installed as
+      # a user gets it, with its runtime dependencies only, and --engine-strict fails the install when one
+      # of them needs a newer Node. It then checks this repository.
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node dist/cli.js --exclude 'skills/*/evals/*' ../..
+      - run: >
+          npm install --prefix "$RUNNER_TEMP/installed" --omit=dev --engine-strict --no-audit --no-fund
+          "$RUNNER_TEMP"/check-agent-docs-*.tgz
+      # The call the README gives a repository that installs the package. It must find the installed copy
+      # and hand it the options: --strict fails the run if npx takes --exclude for an option of npm.
+      - run: npx --no-install check-agent-docs --strict --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+        working-directory: ${{ runner.temp }}/installed
       # The eval fixtures are broken on purpose, so findings are expected there. A crash is not; it writes to stderr.
       - run: |
           for dir in ../../skills/*/evals/files/*/; do
-            node dist/cli.js "$dir" > /dev/null 2> "$RUNNER_TEMP/crash.log" || true
+            "$RUNNER_TEMP/installed/node_modules/.bin/check-agent-docs" "$dir" > /dev/null 2> "$RUNNER_TEMP/crash.log" || true
             if [ -s "$RUNNER_TEMP/crash.log" ]; then echo "crashed on $dir"; cat "$RUNNER_TEMP/crash.log"; exit 1; fi
           done
+      # The same call with the npm of the newest Node: how npx reads flags has changed between its versions.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --no-install check-agent-docs --strict --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+        working-directory: ${{ runner.temp }}/installed

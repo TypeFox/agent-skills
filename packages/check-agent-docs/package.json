@@ -30,13 +30,21 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/*.test.ts\"",
     "prepack": "npm run build"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "@types/picomatch": "^4.0.3",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "commander": "~14.0.3",
+    "fastest-levenshtein": "~1.0.16",
+    "github-slugger": "~2.0.0",
+    "picomatch": "~4.0.7",
+    "yaml": "~2.9.1"
   }
 }

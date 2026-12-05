@@ -5,9 +5,10 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type Finding, SKIP_CHARS } from './checker.ts';
+import { ANY_CODE_SPAN, type Finding, SKIP_CHARS } from './checker.ts';
 import { trackedFiles } from './change.ts';
-import { frontmatterLines, type Inventory, type Layout, type Skill, type Tree } from './inventory.ts';
+import { parseFrontmatter } from './frontmatter.ts';
+import type { Inventory, Layout, Skill, Tree } from './inventory.ts';
 import type { Level, RuleId } from './rules.ts';
 import { compareText, hasAny, splitLines, strip } from './text.ts';
 
@@ -37,8 +38,6 @@ const FENCE = /^\s*(```+|~~~+)/;
 const HEADING = /^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
 const CODE_SPAN = /`([^`\n]+)`/g;
 const MD_LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
-/** A code span opened by any number of backticks, as in `` `x` ``. */
-const ANY_CODE_SPAN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/g;
 const SKILL_FOLDERS = new Set(['references', 'scripts', 'assets']);
 const POINTER = /[A-Za-z0-9_@.+~-]+(?:\/[A-Za-z0-9_@.+~-]+)*\/?/g;
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -89,8 +88,7 @@ function sameBody(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 }
 
 function body(lines: readonly string[]): string[] {
-    const frontmatter = frontmatterLines(lines);
-    return frontmatter === null ? [...lines] : lines.slice(frontmatter.length + 2);
+    return lines.slice(parseFrontmatter(lines)[1]);
 }
 
 export class RepoChecker {
@@ -345,7 +343,6 @@ export class RepoChecker {
                 return;
             }
             const cited = new Set<string>();
-            // A link inside a code span shows link syntax; it is not a link.
             for (const m of line.replace(ANY_CODE_SPAN, '').matchAll(MD_LINK)) {
                 const target = m[1]!.split('#')[0]!;
                 if (target && !target.startsWith('/') && !URI_SCHEME.test(target) && !hasAny(target, SKIP_CHARS)) {

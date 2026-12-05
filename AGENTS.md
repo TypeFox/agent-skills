@@ -1,6 +1,6 @@
 # TypeFox Agent Skills
 
-A collection of general-purpose agent skills in the [agentskills.io](https://agentskills.io/) format, maintained by TypeFox. The skills are not tied to a specific project; a skill that is specific to one project belongs in that project's own repository, not here. The product is the Markdown skill definitions under `skills/`, and the npm packages under `packages/` that a skill hands to the repositories it works on. Two things build: the documentation website under `website/` and each package. Skill scripts are Python 3.8+, stdlib-only, with pytest as their only test dependency; packages are TypeScript without runtime dependencies.
+A collection of general-purpose agent skills in the [agentskills.io](https://agentskills.io/) format, maintained by TypeFox. The skills are not tied to a specific project; a skill that is specific to one project belongs in that project's own repository, not here. The product is the Markdown skill definitions under `skills/`, and the npm packages under `packages/` that a skill hands to the repositories it works on. Two things build: the documentation website under `website/` and each package. Skill scripts are Python 3.8+, stdlib-only, with pytest as their only test dependency; packages are TypeScript.
 
 ## STOP — before running any skill evaluation
 
@@ -13,15 +13,16 @@ A session that already started with these files in context can still orchestrate
 ```sh
 pytest skills/agent-experience/scripts skills/write-like-me/scripts -q   # all script unit tests, <1s
 pytest skills/write-like-me/scripts -k NAME                              # single test by keyword
-node packages/check-agent-docs/src/cli.ts --exclude 'skills/*/evals/*' . # doc check, <1s, no install
-npm --prefix packages/check-agent-docs test                              # package unit tests (node:test), ~3s, no install
+npm --prefix packages/check-agent-docs ci                                # once per clone: the libraries the next four lines need
+node packages/check-agent-docs/src/cli.ts --exclude 'skills/*/evals/*' . # doc check, <1s
+npm --prefix packages/check-agent-docs test                              # package unit tests (node:test), ~4s
 node --test --test-name-pattern NAME "packages/check-agent-docs/test/*.test.ts"   # single package test by name
-npm --prefix packages/check-agent-docs ci && npm --prefix packages/check-agent-docs run typecheck   # tsc over src/ and test/
+npm --prefix packages/check-agent-docs run typecheck                     # tsc over src/ and test/
 npm --prefix website ci && npm --prefix website run build                # documentation website build (a dead link fails it)
 npm --prefix website run dev                                             # live preview at http://localhost:5173/agent-skills/
 ```
 
-The doc check and the package tests run the TypeScript sources directly, which needs Node 22.18 or later. The package tests build throwaway git repositories, so they need git.
+The doc check and the package tests run the TypeScript sources directly, which needs Node 22.18 or later and the package's libraries: without the `ci` line the doc check ends in `ERR_MODULE_NOT_FOUND`. The package tests build throwaway git repositories, so they need git.
 
 Script tests live next to their scripts as `skills/<name>/scripts/test_*.py`; `pytest skills` would also collect eval fixtures' own tests, so name the script directories explicitly.
 
@@ -40,7 +41,7 @@ Installing skills for end use is `npx skills add TypeFox/agent-skills` (see READ
 
 - Every skill ships evals in `evals/evals.json`.
 - Python scripts stay stdlib-only so they run anywhere with bare Python 3.8+ — they are run from the skill, never copied into target repos.
-- A tool that a target repository has to run without the skill is a package under `packages/`, not a skill script: TypeScript, no runtime dependencies (a test pins this), called at an exact version (`npx <name>@<version>`) so the skill and the repository run the same code.
+- A tool that a target repository has to run without the skill is a package under `packages/`, not a skill script: TypeScript, and called so that the skill and the repository run the same code. A repository with a `package.json` installs it as a dev dependency, which its lock file fixes, and calls `npx --no-install <name>` (after the newer spelling `--no`, npx reads the tool's options as npm's own); any other calls an exact version (`npx <name>@<version>`). Where an established npm library does a part of its job, the package depends on it instead of carrying its own implementation: the library is declared in `dependencies` with a tilde range, which accepts its bugfix releases and nothing else (a test fails when the sources, the manifest and the lock file disagree), and it supports the Node version in `engines` (CI installs the tarball on it).
 - Node stays confined to `website/` and `packages/<name>/`, each with its own `package.json`; there is no root `package.json`. A skill depends on Node only through a package it calls.
 - Skills that persist per-user state (write-like-me's style profile) keep it under `$HOME/.agents/<skill-name>/`, never in the target repo or the skill folder; the skill's schema reference documents the format and carries a version number.
 

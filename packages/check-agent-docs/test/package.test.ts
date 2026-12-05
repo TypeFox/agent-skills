@@ -1,4 +1,4 @@
-// The manifest: what is published, and the promise that the package installs nothing else.
+// The manifest: what is published, and that it declares the libraries the sources import.
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -8,10 +8,45 @@ import { packageVersion } from '../src/main.ts';
 const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 suite('package.json', () => {
-    test('has no runtime dependencies', () => {
-        for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies']) {
+    test('declares the libraries the sources import, and no others', () => {
+        // An undeclared import works in a clone and fails after `npx`; a
+        // declared library that nothing imports is installed for nothing.
+        const imported = new Set<string>();
+        const src = new URL('../src/', import.meta.url);
+        for (const name of fs.readdirSync(src)) {
+            const source = fs.readFileSync(new URL(name, src), 'utf8');
+            for (const [, specifier] of source.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+'([^']+)';/gms)) {
+                if (!specifier!.startsWith('.') && !specifier!.startsWith('node:')) {
+                    imported.add(specifier!.split('/').slice(0, specifier!.startsWith('@') ? 2 : 1).join('/'));
+                }
+            }
+        }
+        assert.deepEqual([...imported].sort(), Object.keys(manifest.dependencies).sort());
+        for (const field of ['peerDependencies', 'optionalDependencies', 'bundleDependencies']) {
             assert.deepEqual(manifest[field] ?? {}, {}, field);
         }
+    });
+
+    test('accepts the bugfix releases of its libraries and nothing else', () => {
+        // The lock file is not published, so `npx check-agent-docs@<version>`
+        // resolves the manifest's ranges anew. A tilde range lets a fix in a
+        // library reach users without a release of this package, and keeps a
+        // library's new features and its next major out until one is made.
+        const lock = JSON.parse(fs.readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+        const installed = new Map(Object.entries<{ version: string; dev?: boolean }>(lock.packages)
+            .filter(([name, entry]) => name && !entry.dev)
+            .map(([name, entry]) => [name.replace('node_modules/', ''), entry.version]));
+        for (const [name, range] of Object.entries<string>(manifest.dependencies)) {
+            const base = /^~(\d+\.\d+)\.(\d+)$/.exec(range);
+            assert.ok(base, `${name}: declare a tilde range such as ~1.2.3, not ${range}`);
+            const locked = /^(\d+\.\d+)\.(\d+)$/.exec(installed.get(name) ?? '');
+            assert.ok(locked && locked[1] === base[1] && Number(locked[2]) >= Number(base[2]),
+                `${name}: the lock file holds ${installed.get(name)}, which ${range} does not accept`);
+        }
+        // A library that brings dependencies of its own widens what a user
+        // installs. That is a decision for the maintainers, not a side effect.
+        assert.deepEqual([...installed.keys()].sort(), Object.keys(manifest.dependencies).sort(),
+            'a library with dependencies of its own came in: decide it with the maintainers, then adjust this test');
     });
 
     test('publishes the build and nothing else', () => {
