@@ -13,6 +13,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { closestMatch } from './difflib.ts';
+import type { Level, RuleId } from './rules.ts';
 import {
     afterLastDot, B_END, B_START, compareText, hasAny, lstrip, lstripChars, rstrip, rstripChars,
     splitLines, splitWhitespace, strip, stripChars, W, WS
@@ -92,6 +93,7 @@ const KEY_VALUE = new RegExp(`^([A-Za-z0-9_-]+):[${WS}]*(.*)$`);
 const DASH_ITEM = new RegExp(`^[${WS}]*-[${WS}]+(.+)$`);
 const PROMPT_PREFIX = new RegExp(`^\\$[${WS}]+`);
 const COMMAND_SPLIT = /&&|\|\||;|\|/;
+const SPACE = new RegExp(`[${WS}]`);
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const EXECUTABLE_NAME = /^[A-Za-z0-9_.+-]+$/;
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -110,12 +112,14 @@ const WHY_UNVERIFIED_CLAIM = 'a universal claim reads as observed fact, and agen
     + 'measurably less likely to verify by running things — so one counter-example in the directory becomes ground '
     + 'truth every future session inherits.';
 
-export type Level = 'error' | 'warning';
+export type { Level };
 
 export interface Finding {
+    rule: RuleId;
     level: Level;
     /** Path of the doc, relative to the repository root where it lies inside it. */
     path: string;
+    /** The line the finding is about, or 0 when it is about the file or the repository as a whole. */
     line: number;
     cited: string;
     problem: string;
@@ -126,7 +130,8 @@ export interface Finding {
 /** The three parts of a self-correction message: what is wrong, why it matters, what to do instead. */
 export function renderFinding(f: Finding): string {
     const mark = f.level === 'error' ? '✖' : '⚠';
-    return `${mark} ${f.path}:${f.line} — \`${f.cited}\` — ${f.problem}\n`
+    const where = f.line > 0 ? `${f.path}:${f.line}` : f.path;
+    return `${mark} ${where} — \`${f.cited}\` — ${f.problem}\n`
         + `  Why this matters: ${f.why}\n`
         + `  Fix: ${f.fix}`;
 }
@@ -520,6 +525,25 @@ interface RunnerContext {
     just: Set<string> | null;
 }
 
+/**
+ * A shell line without its trailing comment. A `#` that starts a word outside
+ * quotes ends the command, so a `;` or `|` after it separates nothing.
+ */
+export function stripShellComment(text: string): string {
+    let quote = '';
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i]!;
+        if (quote) {
+            quote = ch === quote ? '' : quote;
+        } else if (ch === '"' || ch === '\'') {
+            quote = ch;
+        } else if (ch === '#' && i > 0 && SPACE.test(text[i - 1]!)) {
+            return text.slice(0, i);
+        }
+    }
+    return text;
+}
+
 export class Checker {
     readonly root: string;
     readonly findings: Finding[] = [];
@@ -533,9 +557,9 @@ export class Checker {
         this.root = root;
     }
 
-    private add(level: Level, rel: string, line: number, cited: string, problem: string, fix: string,
+    private add(rule: RuleId, level: Level, rel: string, line: number, cited: string, problem: string, fix: string,
         why: string = WHY_DEAD_REF): void {
-        this.findings.push({ level, path: rel, line, cited, problem, fix, why });
+        this.findings.push({ rule, level, path: rel, line, cited, problem, fix, why });
     }
 
     private noteSkip(rel: string, line: number, token: string, reason: string): void {
@@ -621,7 +645,7 @@ export class Checker {
                     const clean = target.split('#')[0]!;
                     if (clean && !fs.existsSync(join(docDir, clean)) && !fs.existsSync(join(this.root, clean))) {
                         this.checked++;
-                        this.add('error', rel, lineno, target, 'this link target does not exist.',
+                        this.add('link', 'error', rel, lineno, target, 'this link target does not exist.',
                             'fix the link, restore the file, or drop the reference.');
                     } else if (clean) {
                         this.checked++;
@@ -653,19 +677,19 @@ export class Checker {
         if (status !== null) {
             this.checked++;
             if (!ADR_STATUSES.has(status)) {
-                this.add('warning', rel, statusLine, `status: ${status}`,
+                this.add('adr-lifecycle', 'warning', rel, statusLine, `status: ${status}`,
                     'not a lifecycle status this docs system uses (proposed | accepted | superseded).',
                     'map onto a standard status so lifecycle checks stay mechanical.', WHY_DOC_GRAPH);
             }
         }
         if (status === 'superseded' && !supersededBy) {
-            this.add('error', rel, statusLine, 'status: superseded',
+            this.add('adr-lifecycle', 'error', rel, statusLine, 'status: superseded',
                 'status is superseded but superseded-by names no ADR.',
                 'point superseded-by at the replacing ADR — without the edge, agents cannot follow the decision '
                 + 'to its current form.', WHY_DOC_GRAPH);
         }
         if (supersededBy && status !== 'superseded') {
-            this.add('error', rel, supersededLine, `superseded-by: ${supersededBy}`,
+            this.add('adr-lifecycle', 'error', rel, supersededLine, `superseded-by: ${supersededBy}`,
                 `superseded-by is set but status is "${status || 'missing'}".`,
                 'set status: superseded, or clear superseded-by — the two must appear together.', WHY_DOC_GRAPH);
         }
@@ -673,7 +697,7 @@ export class Checker {
             this.checked++;
             if (resolveAdr(adrDir, supersededBy) === null) {
                 const pool = markdownFiles(adrDir).map(stem);
-                this.add('error', rel, supersededLine, `superseded-by: ${supersededBy}`,
+                this.add('adr-lifecycle', 'error', rel, supersededLine, `superseded-by: ${supersededBy}`,
                     `no such ADR exists in ${path.basename(adrDir)}/${suggest(supersededBy, pool)}.`,
                     'correct the reference, or add the superseding ADR.', WHY_DOC_GRAPH);
             }
@@ -794,14 +818,14 @@ export class Checker {
             this.checked++;
             const entry = this.adrStatusIndex().get(Number(m[1]));
             if (entry === undefined) {
-                this.add('error', rel, lineno, m[0], 'no ADR with this number exists in docs/adr/.',
+                this.add('adr-reference', 'error', rel, lineno, m[0], 'no ADR with this number exists in docs/adr/.',
                     'correct the number, or add the missing decision record.', WHY_DOC_GRAPH);
             } else if (entry[1] === 'superseded') {
-                this.add('error', rel, lineno, m[0],
+                this.add('adr-reference', 'error', rel, lineno, m[0],
                     `${entry[0]} is superseded — root instruction files must cite only accepted ADRs.`,
                     'point at the superseding ADR instead, or drop the reference.', WHY_DOC_GRAPH);
             } else if (entry[1] === 'proposed') {
-                this.add('warning', rel, lineno, m[0], `${entry[0]} is still proposed, not accepted.`,
+                this.add('adr-reference', 'warning', rel, lineno, m[0], `${entry[0]} is still proposed, not accepted.`,
                     'accept the ADR before citing it as binding guidance, or mark the reference as tentative.',
                     WHY_DOC_GRAPH);
             }
@@ -818,7 +842,7 @@ export class Checker {
         if (anchors.has(anchor) || anchors.has(anchor.replace(/-\d+$/, ''))) {
             return;
         }
-        this.add('error', rel, lineno, target,
+        this.add('anchor', 'error', rel, lineno, target,
             `no heading in this document matches this anchor${suggest(anchor, anchors)}.`,
             'fix the anchor, add the missing section, or drop the link.', WHY_DEAD_POINTER);
     }
@@ -836,7 +860,7 @@ export class Checker {
             if (words.some(w => stems.has(wordStem(w)))) {
                 continue;
             }
-            this.add('error', rel, lineno, m[0],
+            this.add('prose-pointer', 'error', rel, lineno, m[0],
                 `nothing ${direction} this line mentions ${words.map(w => `"${w}"`).join(' or ')}`
                 + ' — the pointer references content this document does not contain.',
                 'add the referenced content, point at where it actually lives, or drop the pointer.',
@@ -858,7 +882,7 @@ export class Checker {
                 continue;
             }
             this.checked++;
-            this.add('warning', rel, lineno, strip(m[0]).replaceAll('`', ''),
+            this.add('universal-claim', 'warning', rel, lineno, strip(m[0]).replaceAll('`', ''),
                 `this generalizes over the contents of \`${dirs[0]}\` — a claim nothing here can decide, and the `
                 + 'one self-review reliably waves through because it just wrote it.',
                 `enumerate \`${dirs[0]}\` this session and keep the sentence only if it holds for every entry; `
@@ -920,7 +944,7 @@ export class Checker {
         }
         this.checked++;
         if (!pathExists(token, this.root, docDir)) {
-            this.add('error', rel, lineno, token, 'this path does not exist in the repo.',
+            this.add('path', 'error', rel, lineno, token, 'this path does not exist in the repo.',
                 'correct the path, restore the file, or remove the stale reference.');
         }
     }
@@ -941,7 +965,7 @@ export class Checker {
         this.checked++;
         const clean = rstripChars(target, '/').split('#')[0]!;
         if (!fs.existsSync(join(sibling, clean))) {
-            this.add('error', rel, lineno, token, `the sibling checkout of "${repo}" has no "${clean}".`,
+            this.add('cross-repo', 'error', rel, lineno, token, `the sibling checkout of "${repo}" has no "${clean}".`,
                 'correct the path, or update the sibling checkout if it is stale — cross-repo references are '
                 + 'judged whenever the named repo is checked out next to this one.');
         }
@@ -953,7 +977,7 @@ export class Checker {
         if (!text || text.startsWith('#')) {
             return;
         }
-        text = text.replace(PROMPT_PREFIX, '');
+        text = stripShellComment(text.replace(PROMPT_PREFIX, ''));
         for (const part of text.split(COMMAND_SPLIT)) {
             const tokens = splitWhitespace(part).filter(token => !ENV_ASSIGNMENT.test(token));
             if (!tokens.length) {
@@ -974,7 +998,7 @@ export class Checker {
             } else if (whichCheck && !SHELL_BUILTINS.has(head) && !head.includes('/') && EXECUTABLE_NAME.test(head)) {
                 this.checked++;
                 if (which(head) === null) {
-                    this.add('warning', rel, lineno, head, 'this executable is not on PATH here.',
+                    this.add('executable', 'warning', rel, lineno, head, 'this executable is not on PATH here.',
                         'if the tool is a real prerequisite, document how to install it (or add it to the '
                         + 'bootstrap command); if the command is stale, remove it. Ignore if this environment '
                         + 'legitimately lacks the tool.');
@@ -1003,7 +1027,7 @@ export class Checker {
                         // name, so one that matches no package is a dead
                         // reference, not a filter that cannot be parsed.
                         this.checked++;
-                        this.add('error', rel, lineno, `yarn workspace ${workspace}`,
+                        this.add('task-runner', 'error', rel, lineno, `yarn workspace ${workspace}`,
                             `no workspace named "${workspace}" exists in this repo`
                             + `${suggest(workspace, this.packageIndex().keys())}.`,
                             'correct the workspace name, or add the package the doc refers to.');
@@ -1037,7 +1061,7 @@ export class Checker {
                     // The script exists.
                 } else if (bare) {
                     if (!this.binaryAvailable(script, workspace!, docDir)) {
-                        this.add('warning', rel, lineno, `yarn workspace ${workspace} ${script}`,
+                        this.add('task-runner', 'warning', rel, lineno, `yarn workspace ${workspace} ${script}`,
                             `workspace "${workspace}"'s package.json has no script "${script}"`
                             + `${suggest(script, Object.keys(npm))}, and no binary of that name is findable `
                             + '(node_modules/.bin, PATH).',
@@ -1046,12 +1070,12 @@ export class Checker {
                     }
                 } else {
                     const where = workspace ? `workspace "${workspace}"'s package.json` : 'package.json';
-                    this.add('error', rel, lineno, `${head} ${rest[0] === 'run' ? 'run ' : ''}${script}`,
+                    this.add('task-runner', 'error', rel, lineno, `${head} ${rest[0] === 'run' ? 'run ' : ''}${script}`,
                         `${where} has no script "${script}"${suggest(script, Object.keys(npm))}.`,
                         'correct the doc to a script that exists, or add the missing script to package.json.');
                 }
             } else if (script && npm === null) {
-                this.add('warning', rel, lineno, `${head} … ${script}`,
+                this.add('task-runner', 'warning', rel, lineno, `${head} … ${script}`,
                     'no package.json found next to this doc or at the repo root.',
                     'remove the command, fix the working-directory context, or add the package.json it refers to.');
             }
@@ -1060,11 +1084,11 @@ export class Checker {
             if (target) {
                 this.checked++;
                 if (make === null) {
-                    this.add('warning', rel, lineno, `make ${target}`,
+                    this.add('task-runner', 'warning', rel, lineno, `make ${target}`,
                         'no Makefile found next to this doc or at the repo root.',
                         'remove the command, fix the working-directory context, or add the Makefile.');
                 } else if (!make.has(target)) {
-                    this.add('error', rel, lineno, `make ${target}`,
+                    this.add('task-runner', 'error', rel, lineno, `make ${target}`,
                         `the Makefile has no target "${target}"${suggest(target, make)}.`,
                         'correct the doc to an existing target, or add the target.');
                 }
@@ -1074,11 +1098,11 @@ export class Checker {
             if (target) {
                 this.checked++;
                 if (just === null) {
-                    this.add('warning', rel, lineno, `just ${target}`,
+                    this.add('task-runner', 'warning', rel, lineno, `just ${target}`,
                         'no justfile found next to this doc or at the repo root.',
                         'remove the command or add the justfile.');
                 } else if (!just.has(target)) {
-                    this.add('error', rel, lineno, `just ${target}`,
+                    this.add('task-runner', 'error', rel, lineno, `just ${target}`,
                         `the justfile has no recipe "${target}"${suggest(target, just)}.`,
                         'correct the doc to an existing recipe, or add the recipe.');
                 }

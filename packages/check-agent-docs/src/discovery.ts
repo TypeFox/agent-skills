@@ -65,12 +65,13 @@ export function comparePaths(a: string, b: string): number {
 }
 
 /**
- * Every agent doc under root, before --exclude and gitignore filtering. It is
+ * Every agent doc under root, before --exclude and gitignore filtering; docsDir
+ * is the agent-docs path, relative to root with forward slashes. It is
  * kept apart from discovery so that the caller can tell "this repository has
  * no agent docs" from "filtering removed all of them"; the second is a
  * misconfiguration that must not be reported as a clean run.
  */
-export function candidateDocs(root: string): string[] {
+export function candidateDocs(root: string, docsDir = 'docs'): string[] {
     const found = new Set<string>();
     for (const name of ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md', 'GEMINI.md']) {
         found.add(path.join(root, name));
@@ -83,7 +84,7 @@ export function candidateDocs(root: string): string[] {
     for (const file of markdownIn(path.join(root, '.claude', 'rules'))) {
         found.add(file);
     }
-    walkDirs(path.join(root, 'docs'), dir => {
+    walkDirs(path.join(root, ...docsDir.split('/')), dir => {
         for (const file of markdownIn(dir)) {
             found.add(file);
         }
@@ -136,8 +137,8 @@ export interface Discovery {
     gitignored: number;
 }
 
-export function discoverDocs(root: string, excludes: readonly string[] = []): Discovery {
-    const candidates = candidateDocs(root);
+export function discoverDocs(root: string, excludes: readonly string[] = [], docsDir = 'docs'): Discovery {
+    const candidates = candidateDocs(root, docsDir);
     let kept = candidates;
     if (excludes.length) {
         kept = kept.filter(file => {

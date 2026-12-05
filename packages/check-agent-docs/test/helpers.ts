@@ -7,8 +7,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { after } from 'node:test';
+import { inWorkTree, resolveBase } from '../src/change.ts';
 import { Checker, type Finding } from '../src/checker.ts';
-import { main } from '../src/main.ts';
+import { discoverDocs } from '../src/discovery.ts';
+import { DEFAULT_LAYOUT, type Layout } from '../src/inventory.ts';
+import { checkRepository, main, type RepoResult } from '../src/main.ts';
+import type { Budgets } from '../src/repo.ts';
 
 const created: string[] = [];
 
@@ -114,4 +118,43 @@ export function runMain(argv: readonly string[], cwd?: string): Run {
         ...(cwd === undefined ? {} : { cwd })
     });
     return { status, out, err };
+}
+
+/** Make root a repository whose first commit holds everything in it. */
+export function commitAll(root: string, message = 'base'): void {
+    if (!fs.existsSync(path.join(root, '.git'))) {
+        gitInit(root);
+    }
+    gitIn(root, 'add', '-A');
+    gitIn(root, 'commit', '-q', '--allow-empty', '-m', message);
+}
+
+export interface Inspection extends RepoResult {
+    /** The findings of both passes. */
+    all: Finding[];
+}
+
+/** Both passes over a repository, as the command runs them, with the findings as data. */
+export function inspect(root: string, options: { layout?: Partial<Layout>; budgets?: Partial<Budgets> } = {}):
+    Inspection {
+    const layout = { ...DEFAULT_LAYOUT, ...options.layout };
+    const budgets = { alwaysLoaded: null, all: null, ...options.budgets };
+    const { docs } = discoverDocs(root, layout.exclude, layout.docsDir);
+    const checker = new Checker(root);
+    for (const doc of docs) {
+        checker.checkFile(doc);
+    }
+    const base = inWorkTree(root) ? resolveBase(root, 'HEAD') : null;
+    const repo = checkRepository(root, docs, layout, budgets, base, 'HEAD');
+    return { ...repo, all: [...checker.findings, ...repo.findings] };
+}
+
+export function rules(findings: readonly Finding[]): string[] {
+    return findings.map(f => f.rule);
+}
+
+/** A paragraph of distinct lines that are long enough to count as content. */
+export function prose(topic: string, lines = 6): string {
+    return Array.from({ length: lines }, (_, i) => `Rule ${i + 1} about ${topic}: keep this statement as it is.`)
+        .join('\n');
 }

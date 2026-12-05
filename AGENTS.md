@@ -14,14 +14,14 @@ A session that already started with these files in context can still orchestrate
 pytest skills/agent-experience/scripts skills/write-like-me/scripts -q   # all script unit tests, <1s
 pytest skills/write-like-me/scripts -k NAME                              # single test by keyword
 node packages/check-agent-docs/src/cli.ts --exclude 'skills/*/evals/*' . # doc check, <1s, no install
-npm --prefix packages/check-agent-docs test                              # package unit tests (node:test), <1s, no install
+npm --prefix packages/check-agent-docs test                              # package unit tests (node:test), ~3s, no install
 node --test --test-name-pattern NAME "packages/check-agent-docs/test/*.test.ts"   # single package test by name
 npm --prefix packages/check-agent-docs ci && npm --prefix packages/check-agent-docs run typecheck   # tsc over src/ and test/
 npm --prefix website ci && npm --prefix website run build                # documentation website build (a dead link fails it)
 npm --prefix website run dev                                             # live preview at http://localhost:5173/agent-skills/
 ```
 
-The doc check and the package tests run the TypeScript sources directly, which needs Node 22.18 or later.
+The doc check and the package tests run the TypeScript sources directly, which needs Node 22.18 or later. The package tests build throwaway git repositories, so they need git.
 
 Script tests live next to their scripts as `skills/<name>/scripts/test_*.py`; `pytest skills` would also collect eval fixtures' own tests, so name the script directories explicitly.
 

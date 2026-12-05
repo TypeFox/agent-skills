@@ -36,3 +36,9 @@ jobs:
         with:
           node-version: 20
       - run: node dist/cli.js --exclude 'skills/*/evals/*' ../..
+      # The eval fixtures are broken on purpose, so findings are expected there. A crash is not; it writes to stderr.
+      - run: |
+          for dir in ../../skills/*/evals/files/*/; do
+            node dist/cli.js "$dir" > /dev/null 2> "$RUNNER_TEMP/crash.log" || true
+            if [ -s "$RUNNER_TEMP/crash.log" ]; then echo "crashed on $dir"; cat "$RUNNER_TEMP/crash.log"; exit 1; fi
+          done
