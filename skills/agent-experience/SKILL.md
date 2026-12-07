@@ -1,174 +1,117 @@
 ---
 name: agent-experience
 description: >-
-  Make a code repository agent-ready with state-of-the-art AX (Agent Experience): audit and set up
-  AGENTS.md / CLAUDE.md and agent docs, wire verification sensors with self-correction messages, and
-  build docs-as-memory (architecture docs, ADRs, exec plans). Use when the user wants to make a repo
-  agent-ready or AI-friendly, onboard coding agents, create/review/improve AGENTS.md, CLAUDE.md, or
-  other agent instruction files, set up a project for agent-first development, asks why an agent
-  keeps repeating a mistake, asks any AX question (general or project-specific), or mentions
-  "harness engineering", "agent readiness", "context engineering" (its repo-side slice), or "AX".
-  Not for building agent runtimes or orchestration code, nor for authoring a single agent skill —
-  use skill-creator for that.
+  Make a code repository workable for coding agents and keep its agent docs small and true. Use when
+  the user wants to make a repo agent-ready or onboard coding agents, set up a new project for
+  agent-first development, or create, review, shrink or clean up AGENTS.md, CLAUDE.md, other agent
+  instruction files, agent docs or project skills. Use it too whenever a coding agent keeps making the
+  same mistake in a repository, runs the wrong commands or ignores its rules or checks: load it before
+  you look into the repository, fix the instance or add a rule yourself. Also for any question about
+  what to tell agents and where, and on "harness engineering", "agent readiness", "context
+  engineering" (its repo-side slice), "context debt" or "AX". Not for user manuals or website content,
+  for building agent runtimes or orchestration code, or for writing a skill's content; use
+  skill-creator for that.
 ---
 
 # Agent Experience (AX)
 
-AX is the experience AI agents have when working in a repository — how easily they can access, understand, verify, and safely change it. Two reframings drive everything in this skill. First, **onboarding happens at the start of every task**: a human onboards once, an agent re-onboards every session, so everything a new hire needs in week one, the agent needs in minute one, on every run. Second, **hallucination is what inference looks like when context is missing**: when an agent invents a build command or misuses an internal API, that is not a model defect to tolerate — it is an AX defect to fix.
+AX is how well a coding agent can find its way in a repository, check its own work and change it safely. This skill makes a repository carry, in the cheapest durable form, what an agent would otherwise get wrong, and gives the agent the means to verify what it did. What it leaves stays small and true without it. Two observations drive it:
 
-**The honest test** — the single success criterion behind every artifact this skill produces: *an agent given a real ticket, with no human help, reliably reaches a green verification suite and produces a diff a reviewer accepts.* Optimize for that. Readiness checklists and scores are diagnostics for spotting neglect, never targets to maximize.
+- **An agent re-reads the repository on every task**, and every always-loaded line is paid for on every task. Give it what it would otherwise get wrong, and nothing it can read from the code.
+- **A mistake is evidence about the repository**: context missing, context wrong, or code that misleads. Diagnose which before writing; two of the three are fixed by deleting or by changing code.
 
-Vocabulary: write "AX" and "agent-ready" in everything you produce. When reading sources or searching the web, also recognize the synonyms: *context engineering* (the superset term — this skill is its repo-side slice), *harness engineering* (in its repo-side sense), *agent readiness*, *agent legibility*, *ambient affordances*. Generated artifacts never say "harness" — that word collides with the agent-runtime meaning.
+**The honest test** is the one success criterion, in two halves. *Outcome:* an agent given a real ticket, with no human help, reliably reaches a green verification suite and a diff a reviewer accepts. *Standing cost:* it gets there with agent docs that are no less true than the task found them and within their budget, and anything substantially new in them was accepted by the user or a reviewer. Readiness checklists and scores are diagnostics, never targets.
 
-## The control system in brief
+**Terms**
 
-Treat the repo-side AX setup as a control system that regulates the codebase toward its desired state. Two control directions × two execution modes give a 2×2 that classifies everything you find or create:
+- **Agent docs**: the prose an agent reads to work here: `AGENTS.md` (the **root file**), its nested variants and projections, the documents it points to, and the repository's own skills (**project skills**). User documentation is product, not agent docs.
+- **Residue**: what a session of this skill leaves in the repository. In every setup it includes the three **doc rules**, whose fixed wording is in `assets/AGENTS.template.md`.
+- **Doc check**: the `check-agent-docs` package. `references/sensors.md` (The doc check) says which copy a session runs.
+- **Guide** and **sensor**: a guide steers before the agent acts, a sensor verifies after. Each is computational (deterministic, on every change) or inferential (run by a model, at gates or on a schedule). `references/catalog.md` lists them.
+- **Affordances**: what the codebase makes cheap to sense and to constrain: a typed language, a constraining framework, fast build and test tooling, module boundaries expressible as import rules.
 
-| | **Guides** (feedforward — steer before the agent acts) | **Sensors** (feedback — verify after it acts) |
+Write "AX" and "agent-ready" in what you produce, never "harness", which also names agent runtimes.
+
+## Principles
+
+1. **The residue is the product.** This skill is absent from most later sessions, so what should hold later ships as a line in the repository or as a check. A session ends by listing what it left and what it removed, with sizes.
+2. **Evidence before assertion.** A command is run and its output captured before it is written down. A fact traces to the repository, to captured output or to the user's words. A change is proven at the observable output (the rendered page, the emitted file, the API response), since code-level checks stay green over wrong output.
+3. **Prose is the last exit.** A lesson takes the first form that holds it: code that stops misleading, a check in a tool the repository already runs, a bespoke check, a comment at the site, a scoped doc, a line in the root file. The higher form deletes the prose it replaces (`references/writing.md`, The ladder).
+4. **Corrections flow; additions are admitted.** Correcting a statement that a change made false is a duty, and no addition is expected from a task. Anything substantially new (a document, a section, a rule, a skill) needs the user's yes, asked with options and a recommendation, because agents left alone file far too much. Convention decides a document's shape and place, never its existence.
+5. **Every statement has a store and an exit.** Agent docs hold what is true now. Task state lives in a plan that ends with its task. What a task learned about the docs goes to the change record. Git holds the past: no amendment logs, no completed plans.
+6. **What must hold is sensed.** A repository regulates only what some sensor observes, so a rule that matters gets a check that can fire, with a message that says what to do instead. Fast checks run in the coding session, costly ones after integration or on a schedule. The agent docs get a sensor of their own, the doc check, because code checks cannot see them decay.
+
+## Pick the mode
+
+| Mode | Moment | Entry signals |
 |---|---|---|
-| **Computational** (deterministic, fast, cheap — run on every change) | one-command bootstrap, task-runner command surface, scaffolding, codemods, generated reference docs, deterministic dev env | type checks, linters, tests + coverage, structural/dependency rules, mutation testing, secret scanners, the build |
-| **Inferential** (LLM-run, semantic, costly — run at gates or on a schedule) | AGENTS.md, skills, docs/, ADRs (architecture decision records — short, versioned docs capturing one decision, its context, and its consequences), specs, code-level discoverability | review skills, modularity reviews, security/data reviews, doc-gardening, janitor/GC agents |
+| **Retrofit** | existing code, no or thin agent setup | "make this repo agent-ready", "onboard agents here" |
+| **Greenfield** | no code yet | "set up a new project for agents" |
+| **Steer** | one mistake, or one document or project skill someone wants | "the agent keeps doing X", "add a rule for X", "write an ADR", "should this be a skill?", or you are about to add a document yourself |
+| **Improve** | a setup has grown, drifted or stopped working | "review, shrink or clean up our AGENTS.md, docs or skills", "our checks are ignored", a doc-check warning |
+| **Consult** | a question, or one small edit | "what belongs in AGENTS.md?", "add the release commands" |
 
-Both directions are mandatory. Feedback-only, the agent repeats the same mistakes every session — nothing steers it up front. Feedforward-only, rules accumulate but nothing ever verifies they held. Guides raise first-attempt quality; sensors give the agent a self-correction loop that fixes issues before they reach human eyes. Sensors also set the ceiling — **the sensor ceiling**: the system regulates only what some sensor observes, so a defect class nothing senses (a page that renders wrong under green tests, errors swallowed by a catch block) ships and recurs without ever triggering the loop below. Before letting more agent work land with less human review, widen sensor coverage first — every blind spot a reviewer used to cover becomes a shipped defect class.
+Say which mode you chose, why, and what you will deliver before you start; Consult skips that. A request narrower than its mode ("just write an AGENTS.md") keeps the audit steps and scales the deliverable. Each step names the file to read when it starts; read none earlier.
 
-**The steering loop** is the practice that builds and maintains the system: whenever an agent makes a mistake, engineer the repository so that mistake cannot recur — never settle for "prompt harder". Escalate any recurring failure up this ladder until it stops recurring:
+## Retrofit
 
-1. a line in AGENTS.md →
-2. a dedicated doc or skill →
-3. a lint rule or structural test →
-4. an architectural constraint.
+0. **Scope.** State the mode, the deliverables and every agent tool in play, named in the request or traced in the repository: Phase 5 projects the root file to each. Establish where agent docs live (`docs/` when it is free; where it is the user manual or a site source, the user decides), who reviews changes, and whether work here spans sessions. *Done when* the user knows all of this.
+1. **Inventory.** Read `references/setup.md`. Inventory what exists, run both cross-checks, and measure the agent docs with the doc check's `--report`. *Done when* the findings, the gaps and the volume baseline exist.
+2. **Verify by execution.** Run every documented command in fresh-checkout order, with output and exit codes captured and timings labelled warm or fresh; run the doc check. *Done when* a verified command block and the list of discrepancies exist.
+3. **Distill and draft.** Read `references/writing.md` and `references/root-file.md`, and `references/documents.md` where documents exist or the audit suggests one. Give each candidate statement the first rung that holds it, and list removal candidates beside what remains. Draft the root file from `assets/AGENTS.template.md`. *Done when* every unknown is a `(to be confirmed)` marker and no guess is unmarked.
+4. **Interview.** Read `references/interview.md`. Open with the residue proposal, whose items that file lists; a document beyond the root file enters it only with evidence from the audit. Then ask only the markers that block an admitted line. *Done when* each marker is resolved or recorded as open.
+5. **Build.** Read `references/sensors.md`, and `references/catalog.md` to choose beyond the rules you found. Build what `references/setup.md` lists for Phase 5: the root file with a projection per tool, the checks with their self-correction messages, the doc check in the verification command and CI, and the documents the user accepted (`references/documents.md`), no others. *Done when* all of it is wired and every new command and check is listed in the root file.
+6. **Prove and hand over.** Prove that each new or changed check fires, for every category the docs say it covers; undo each probe by an explicit edit; remove the caches your runs created, anywhere in the tree (`references/sensors.md`, Proof). Run the whole verification command against the final state, then the claim check, and write the hand-over (`references/setup.md`). *Done when* the proofs are captured, the tree is clean, and the claim check and the doc check pass.
 
-Operate the loop as a coupling with a restraint. The coupling: the rule or sensor that prevents a mistake ships **in the same change as the fix** for that mistake, with the triggering incident cited inline (issue number, error, failing run) — fix and lesson never travel separately. The restraint: rules are added one per *observed* mistake, never speculatively — a mistake that hasn't happened yet can't pass the litmus test. The citation is also what keeps rules prunable: a rule that names its incident can later be re-judged against whether that failure class still occurs; a rule that names nothing is the first pruning candidate.
+Unattended (on positive evidence only; `references/interview.md`), build what needs no yes and ship the proposals and open questions as one ordered list.
 
-Keep quality left: fast computational sensors run alongside the coding session; expensive and inferential ones run post-integration or on a schedule.
+## Greenfield
 
-**Affordances** are the structural properties that make a repo governable — what the codebase makes cheap to sense and to constrain: a strongly typed language (type checking is a free sensor), a constraining framework (its conventions abstract away whole error classes), fast build/test tooling (feedback-loop speed), clearly definable module boundaries (expressible as import rules). Start with what the codebase affords; acquiring a missing affordance (adding types, cleaning boundaries) is an investment that precedes the sensor work it enables. **Variety reduction** is the affordance you choose: committing to a topology narrows what an agent can produce, which is what makes a comprehensive control set achievable.
+No code to audit: after Phase 0, read `references/greenfield.md` and `references/interview.md`. The question bank takes the place of Phases 1 to 3 and is the interview of Phase 4; Phases 5 and 6 follow.
 
-## Non-negotiables — the AX standards
+**The architectural foundations (intent, stack, topology, module boundaries) are settled by the user's words alone**: the request, an interview answer, or an explicit "you decide". Guide them by affordances, with one concrete recommendation per open foundation, and push for a topology commitment, which narrows what an agent can produce. A labelled default never stands in for the answer, because a scaffold built on a default is the decision itself. Until they are settled nothing is scaffolded: the deliverable is the intent in the user's words and the open questions, asked and waited for or, unattended, shipped as one list.
 
-Hold every artifact you audit or generate to these. In improve mode they are the audit checklist; in every mode they are the generation rules. Cite them by tagline when explaining findings (e.g. "this violates *map, not manual*"), as this document does itself.
+Once they are settled, build the same residue as Retrofit and seed no documents (`references/greenfield.md`, Day one).
 
-1. **Repo-local or nonexistent.** Anything the agent can't reach from inside the repo effectively doesn't exist — wikis, chat threads, and people's heads are invisible. Push knowledge into versioned repo artifacts. An external system counts as reachable only where a fetch path exists (e.g. `gh` for GitHub issues); otherwise mirror a one-line summary with the link as provenance.
-2. **Single source of truth.** Each fact lives in exactly one place; everything else points at it. Never vendor copies of external docs — audited vendored files have drifted 183 lines from upstream, still instructing agents to run tools removed months earlier.
-3. **Map, not manual.** The root instruction file is a ≲150-line map that teaches the agent where to look next, with progressive disclosure into docs/. A giant file crowds out the task, makes everything "important" (so nothing is), rots into stale rules, and can't be mechanically verified.
-4. **Every line passes the litmus test:** *would removing it cause a mistake the agent wouldn't otherwise make?* Instructions are not free: unnecessary rules cost reasoning tokens on every task, listed commands get used vastly more than unlisted ones, and unedited LLM-generated overview files *reduce* task success while raising cost (the numbers — single-study, but the best we have — are in `references/agents-md.md`). Deviations from ecosystem defaults earn lines; defaults never do.
-5. **Never trust prose — verify by execution.** Every command cited in agent docs is verified by actually running it, with the exact invocation and timing recorded. A doc–reality discrepancy is a first-class finding, not noise.
-6. **Run it, don't read it.** Agents demonstrably *read* check scripts and predict their results instead of executing them. Require evidence-backed verification: execute the check, capture the output to a file rather than through a pipe, and read the exit code unpiped — `cmd | tail` reports the pipe's exit status, not the command's, so a failing check piped through a pager or filter records a misleading 0.
-7. **Verify the relevant output.** A change is proven at the application's observable output — the rendered page, the emitted data or file, the API response — never only at the code that produces it: code-level sensors routinely stay green over wrong output (a layout that renders broken under passing unit tests; a stream with the right schema and wrong numbers). Where the agent can't natively perceive that output — pixels, large result sets, binary formats — supplying the perception tooling that makes it legible (browser automation to see a UI, a query script over emitted data) is part of the AX setup, not an optional extra.
-8. **Enforce invariants mechanically where it pays; prose where judgment is required.** State the boundary ("parse data shapes at the boundary"), enforce it with a lint or structural test, and leave the how open. A check is code the repo maintains from then on: a rule configured in a tool the repo already runs is nearly free, a bespoke script is a component with its own bugs and drift. Weigh that upkeep against the mistake it fences — a prose line is the right rung wherever the check would cost more than the mistakes it prevents.
-9. **Error channels are guidance channels.** Every custom check emits messages written for agent self-correction: what's wrong, why the rule exists, what to do instead, how to record a justified exception where judgment is legitimate — and, when the rule lives in a doc, where it lives (message patterns in `references/techniques.md`).
-10. **Docs are verified like code.** Freshness is mechanically checked (`scripts/check_docs.py` — its module docstring lists every check), and every artifact has an explicit lifecycle: active/completed for plans, accepted/superseded for decision records.
-11. **Write-as-you-go.** Agent statelessness erases anything not captured: every interview answer and decision lands in its durable artifact immediately — never in a summary to be filed later.
-12. **Every fact traces to a source.** Any statement in a generated doc traces to the repo, to output captured this session, or to the user's own words — anything else is marked `(to be confirmed)` or omitted. Product color counts: an invented name, count, or backstory is as much a fabrication as an invented database choice, and the user is never quoted or paraphrased saying something they did not say.
-13. **Convention over configuration.** This skill carries opinionated defaults for the AX layer itself — which artifacts to create, doc layout, sensor wiring, message patterns — and applies them whenever the user hasn't stated otherwise. Interviews and template placeholders gather *project facts* (intent, scope, technical architecture); they never poll the user on how to design the AX layer ("would you like ADRs?" is a forbidden question). An unprompted user preference or a hard project constraint overrides a default and gets recorded as an ADR. When in doubt, convention wins.
+This skill sets up the AX layer around the user's scaffold; it does not write the application. The ceiling is a smoke-tested placeholder route and an empty, labelled schema stub: no domain logic, no seeded domain data, no working screens. Checks that fire on deliberate failures prove the loop; a feature would answer product questions the user has not answered.
 
-## Pick your mode
+## Steer
 
-Find the user's situation and jump in — state your chosen mode and scope before starting (that statement is Phase 0; consult alone skips it):
+**For a mistake**, read `references/writing.md`.
 
-| Mode | Entry signals | Phases |
-|---|---|---|
-| **Retrofit** | Existing codebase; no or thin agent setup ("make this repo agent-ready", "onboard Claude/Codex here") | All phases 0–6, the full playbook |
-| **Improve** | Agent instruction files already exist ("review our AGENTS.md", "make our agent docs follow AX standards", "why does the agent keep getting X wrong?") | All phases 0–6, scoped to the existing docs: audit against the standards, shrink, verify, restructure. Touch sensors only where docs state rules nothing enforces or where a sensor exists but is ineffective (ignored, drowning in noise, green while checking nothing) — repairing a broken sensor is always in scope; adding coverage beyond that is not |
-| **Greenfield** | No code yet ("set up a new project for agent-first development") | 0, then 4–6 — phases 1–3 are skipped (no code to audit); interview-first (see Greenfield specifics) |
-| **Consult** | A question about AX, general or project-specific ("what belongs in AGENTS.md?", "is our CLAUDE.md too long?"), or one small, specific change ("add the release commands to AGENTS.md") | None — no phase spine; answer or apply directly (see Consulting specifics) |
+1. Establish what was observed and the evidence for it; ask how often it happened.
+2. Diagnose: context missing, context wrong, or code that misleads. Check how the task was framed before blaming the repository.
+3. Apply the bar. One harmless occurrence gets its instance fixed and no rule: tell the user what you saw, why no rule follows (every later session would pay for it) and what would change that. A recurrence, a costly risk or the user's explicit request for a rule passes.
+4. Take the first rung that holds. Where it is a check, read `references/sensors.md`, put the rule into a tool the repository already runs, and prove that it fires.
+5. Delete the prose the new rung replaces, in the same change.
 
-## The workflow
+**For a document or a project skill**, read `references/documents.md`. Say what it would prevent, and put the forms that could carry the content to the user with a recommendation; write only on a yes. A document the user asked for outright has its yes: say which form you recommend, write it in its kind's shape, from the template in `assets/` where the kind has one, and add one pointer line to the root file. When a task of your own makes a document tempting, finish the task, file nothing, and propose the document in the hand-over.
 
-One shared phase spine; the mode selects which phases run and at what depth.
+Change nothing else: no inventory, no restructuring. *Done when* the user knows what changed and why it took that form.
 
-### Phase 0 — Scope and mode
+## Improve
 
-State the mode you picked, why, what you will deliver, and the agent tools in play — every tool the request names or the repo shows traces of — before doing anything else: Phase 5 projects AGENTS.md to each of them, and a tool mentioned only in the opening request is easily lost by then. If the request is narrower than the mode's full output ("just write an AGENTS.md"), keep the audit phases — generation without audit produces exactly the bloated files this skill exists to prevent — but scale the deliverable to what was asked.
+Read `references/improve.md` and `references/writing.md`, and `references/documents.md` where documents exist beyond the root file.
 
-**Done when** the user knows the mode, the planned deliverables, and the agent tools in play.
+1. Collect the signals: the doc check's output, feedback in the change record since the last pass, the user's complaint.
+2. Run the doc check and verify the documented commands by execution; fix what they find.
+3. Check the existing sensors: one that is ignored, noisy or green while checking nothing is repaired and proven to fire (`references/sensors.md`). Coverage beyond the rules the docs state is offered, not built.
+4. Scope the pass: the always-loaded files, and documents changed or flagged since the last pass. With no earlier pass, everything.
+5. Give each item one outcome: keep, update, consolidate, replace, delete, or move up the ladder. A cut quotes its evidence.
+6. Report the findings before the first edit, mechanical fixes apart from judgment calls.
+7. Edit item by item. Lines you have no reason to touch stay byte-identical; never rewrite a file whole.
+8. Install the doc rules and the doc check where they are absent; leave a rule the user has set.
+9. Hand over as Retrofit's Phase 6 does. "Nothing to do" is a correct result.
 
-### Phase 1 — Inventory and classify *(retrofit, improve)*
+## Consult
 
-Inventory what exists — native Glob/Grep work over the playbook's checklist — and place every finding in the control-model grid. Empty cells are the gap list; the two cross-checks (*claims vs. enforcement* and its reverse) find the real work.
+A question deserves an answer, not a preamble: no phases, no mode statement.
 
-Load `references/audit-playbook.md` (Phases 1a–1b: inventory checklist, classification procedure, cross-checks).
+- **Answer from this skill's model**, and read only the file that owns the topic: `references/evidence.md` for the numbers, otherwise `writing.md`, `root-file.md`, `documents.md`, `sensors.md` or `catalog.md` beside it. For a question about this repository, read the repository first.
+- **A small edit obeys the principles at its scale.** A command is run before it is written down. A fact goes to its one owner, and the root file gets a pointer, not a copy. Each tool's file stays a projection of the root file (`references/root-file.md`).
+- **Offer, don't launch.** A deeper problem met on the way (drifted copies, dead commands, rules nothing enforces) is named, fixed where one line fixes it, and otherwise offered as a question that names the work.
+- **Know when you have left Consult.** "Write our AGENTS.md" is Retrofit or Improve; "add a rule" or "write an ADR" is Steer. Say that you switch.
 
-**Done when** you have the classified inventory (matrix or equivalent — empty cells explicit), the gap list, and both cross-check lists.
+## Before you finish
 
-### Phase 2 — Verify by execution *(any mode with existing code)*
-
-Never trust documented commands — run them, in fresh-checkout order, and record each working invocation with its timing, labeled warm or fresh. Run `scripts/check_docs.py` over the existing agent docs. Discrepancies between docs and reality are first-class findings; probe the affordances and note sandbox friction while you are there.
-
-Load `references/audit-playbook.md` (Phase 2: verification protocol).
-
-**Done when** a verified command block exists (exact invocations and timings), backed by captured output, with discrepancies and friction listed.
-
-### Phase 3 — Assess and draft with placeholders
-
-Distill the non-inferable deltas — the playbook's six extraction passes, from deviation detection to docs triage — and draft the target artifacts: AGENTS.md from `assets/AGENTS.template.md`, plus the minimal docs/ subset this project actually warrants, with explicit `(to be confirmed)` markers wherever the repo couldn't answer. Never silently assume: a marker is a question for Phase 4; an unmarked guess is a fabrication (*every fact traces to a source*).
-
-Load `references/audit-playbook.md` (Phase 3: distillation heuristics), `references/agents-md.md` (content model, exclusion list, drafting procedure) and `references/docs-structure.md` (which docs artifacts this project warrants).
-
-**Done when** drafts exist and every unknown is a marker, not a guess.
-
-### Phase 4 — Interview the placeholders
-
-Interview the user to resolve exactly the markers, following the grill protocol: codebase-first (never ask what Phases 1–3 answered), the markers worked as a design tree in frontier rounds with a recommended answer for every question, each answer written into its durable artifact immediately (*write-as-you-go*), and questions about project facts only (*convention over configuration*). In retrofit, the first round also carries the **history-scan offer** — mining the git history, and the issue and change tracker where a fetch path exists, for the decisions the docs should make explicit; it runs only on the user's confirmation (`references/interview.md`, history-scan offer). An unattended session compresses the interview into one final round, or ships the open questions as a questionnaire artifact.
-
-Load `references/interview.md` (protocol, session mechanics, unattended sessions, theme→destination map, spec and design-doc triage).
-
-**Done when** no markers remain — each is resolved or recorded as an explicit open question.
-
-### Phase 5 — Generate and wire
-
-Produce the final artifacts:
-
-- **AGENTS.md** per the content model, with its **projections**: the CLAUDE.md import, nested per-package files for monorepos, and a one-line import or pointer at the native location of every other agent tool in play (named in Phase 0) — never a copied body (`references/agents-md.md`, projections section). Every command in it comes from Phase 2's verified block.
-- **Docs nucleus**: the minimal subset from Phase 3's triage, each artifact from its template in `assets/` (named in its `references/docs-structure.md` section). Product-specs and design-docs only where their evidence triggers fired in the triage — never as a per-module dump.
-- **Sensors** per the escalation ladder for the rules Phase 3's triage promoted, each with self-correction messages (*error channels are guidance channels*). Doc freshness stays covered by running the skill's own `scripts/check_docs.py` in-session — never copy the script into the repo or wire a copy into CI: a copy stops evolving with the skill and becomes debt, so recurring doc-freshness lands on the Phase 6 roadmap as a re-audit routine, not as an install. Every sensor and command added this session gets cited in AGENTS.md — in the commands section or the definition of done — because an unlisted sensor is one no future session will run.
-
-Load `references/techniques.md` (sensor/guide catalog, self-correction message patterns) and `references/agents-md.md` (projections, drafting rules).
-
-**Done when** artifacts are written and sensors are wired into the dev loop or CI.
-
-### Phase 6 — Prove it and hand off
-
-Run every new or changed sensor and `scripts/check_docs.py` against the final state; fix what fails — evidence-backed, output captured (*run it, don't read it*). Judge each sensor by its output, not its exit code: prove it can fire, at every scope the docs claim for it, and leave neither the deliberate breakage nor verification litter in the delivered copy — the proof protocol is in the playbook. Then run the **claim check** over every doc this session wrote or changed — and every comment or message written into code or config along the way: re-read each as a skeptical reviewer and trace every factual claim to this session's evidence — captured output, a file actually read, or the user's words; anything untraceable is fixed, marked `(to be confirmed)`, or cut (*every fact traces to a source*). Then deliver:
-
-1. The **remediation roadmap** for everything deferred, in foundational→sophisticated order (the remediation ordering in `references/audit-playbook.md`), each step small and individually shippable.
-2. The **steering loop as standing practice**: tell the team that from now on, every recurring agent mistake gets engineered away up the escalation ladder — the setup you built is the seed, not the finished system.
-
-Load `references/audit-playbook.md` (Phase 6: proof protocol, claim check, remediation ordering).
-
-**Done when** everything green is proven with captured output, a search of the whole delivered tree for caches and build artifacts your runs created comes back empty, the claim check comes back clean, and the roadmap is delivered.
-
-## Greenfield specifics
-
-With no code to audit, Phases 1–3 are skipped — after Phase 0 you go straight to the interview (Phase 4), which leads: use the greenfield question bank in `references/interview.md`, loaded first. The interview gathers product and technical facts; the AX layer follows from them by convention (*convention over configuration*).
-
-Guide stack and topology decisions by affordances and push for a topology commitment (variety reduction — both defined under the control system above) — but guide only. **The architectural foundations — intent, stack, topology, module boundaries (question-bank themes 1–4) — are settled by the user's words alone**: the request, an interview answer, or an explicit "you decide". A labeled default never stands in for one, because a scaffold built on a default is not a placeholder but the decision itself, so nothing is scaffolded before they are settled; until then the deliverables are the product brief from the user's own words and the open questions — asked and waited for, or, unattended, shipped as the questionnaire. Rigid layered architecture — usually postponed until hundreds of engineers — becomes an *early* prerequisite with agents, because constraints are what allow speed without decay.
-
-Day-one build order, once the foundations are settled: root map (AGENTS.md + CLAUDE.md projection) → one-command bootstrap and task-runner command surface → in-session sensors (typecheck, lint with agent-failure-mode rules, fast tests, secrets pre-commit) → docs nucleus (`docs/ARCHITECTURE.md`, `docs/adr/` seeded with the stack/topology decisions from the interview, `docs/exec-plans/`, and `docs/product-specs/product-brief.md` holding the interview's intent answers — the one spec greenfield warrants; per-capability specs come later, spec-first per feature).
-
-Boundary: this skill sets up the AX layer around the user's chosen project scaffolding — it does not generate the application itself. The pull to cross this line is strongest at the end, when a working feature feels like the honest proof that the loop works. It is not: the sensors firing on deliberate failures prove the loop, and a feature silently answers product questions the interview left open. The ceiling is scaffold-level — a smoke-tested placeholder route and an empty, clearly labeled schema stub; no domain logic, no seeded domain data, no working screens.
-
-## Consulting specifics
-
-Consult is for the light requests: the user wants to understand something about AX, or wants one specific change, and the phase spine would be ceremony. Skip the phases and the Phase 0 announcement — a question deserves an answer, not a preamble.
-
-- **Ground answers in this skill's model.** Explain through the control system and the standards, citing taglines as everywhere else. Load only the reference file that covers the topic (e.g. `references/agents-md.md` for a question about AGENTS.md content) — not the whole set. When the answer is a *document*, route it before you write it: ARCHITECTURE.md is the **structure**, product-specs are the **promises**, design docs are the **strategy**, ADRs are the **reasons**, exec plans are the **work** — so bug-vs-intended, a disputed behaviour, or a promise that keeps being broken is a product-spec, and a deliberate mechanism agents keep breaking is a design doc, neither an ADR; `references/docs-structure.md` owns the routing. For questions about *this* project, check the actual repo state with targeted searches before answering; never speculate about files you could read.
-- **Targeted changes obey the standards at the scale of the edit.** Every added line passes the litmus test; any command you write down is verified by execution first; each fact lands in its single source of truth, and the CLAUDE.md projection stays a pure `@AGENTS.md` import. What consult never does: inventory, interview, roadmap, readiness score.
-- **Escalate by offer, not by action.** If the question or edit exposes a deeper problem — the file violates *map, not manual*, documented commands don't run, rules have no sensors — name it in a sentence or two and offer improve mode. Don't launch the full workflow uninvited.
-- **Know when you've left consult.** "Write our AGENTS.md" or "restructure our agent docs" is artifact-scale work: that's improve or retrofit, audit included. Say you're switching modes, then switch.
-
-## Reference files
-
-Each phase above names the files it loads — don't read them all upfront. The index by content:
-
-- `references/audit-playbook.md` — inventory checklist with globs, classification procedure, verification protocol, distillation heuristics, Phase 6 proof protocol and claim check, readiness checks, remediation ordering.
-- `references/techniques.md` — the full guide/sensor catalog with selection criteria, self-correction message patterns, and operating the control system over time.
-- `references/agents-md.md` — AGENTS.md content model in leverage order, evidence and limits, drafting procedure, CLAUDE.md and multi-tool projections; the primary reference for improve mode.
-- `references/docs-structure.md` — the docs/ system of record: layout, fact routing, per-artifact when-and-how, plans, decision records, product specs and design docs (evidence-triggered), the library/framework case, hygiene invariants.
-- `references/interview.md` — grill protocol, session mechanics, unattended sessions, theme→destination map, spec and design-doc triage, greenfield question bank.
-
-## Before you're done
-
-Check the mode's definition of done: **retrofit** — verified commands, AGENTS.md + CLAUDE.md projection, docs nucleus, wired sensors, roadmap, all proven by execution; **improve** — the docs are shorter, every line passes the litmus test, every command verified, claims-vs-enforcement resolved or on the roadmap; **greenfield** — the foundations settled by the user, interview answers captured in durable artifacts, day-one AX layer in place around the user's scaffolding, nothing past the scaffold ceiling; **consult** — the question answered (or the change applied and verified) grounded in the standards, with any deeper gap you spotted offered, not silently pursued or dropped.
-
-In every mode, the standards' closing checks: *single source of truth* (a CLAUDE.md projection beside every AGENTS.md written, no vendored copies), *write-as-you-go* (no silent assumptions — open questions are recorded as open questions), *every fact traces to a source* (the claim check passed on every doc and every code or config comment you wrote or changed), and readiness scores labeled as diagnostics.
+In every mode: each command you wrote down was run. Each claim you wrote traces to evidence. Nothing was added that the user did not ask for or accept. Each fact has one owner, and each tool in play has its projection. Open questions are stated as open. Nothing your runs created is left in the tree.

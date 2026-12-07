@@ -1,76 +1,80 @@
 <!--
-Drafting scaffold, not boilerplate: unedited generated files make agents worse
-(evidence and drafting procedure in references/agents-md.md). Fill every line
-from verified facts or mark it `(to be confirmed)` for the interview; before
-commit, delete every section that would only restate ecosystem defaults,
-delete all <!-- guidance --> comments, and run the litmus test on each
-remaining line. Target: under 150 lines; 30–50 for a small repo.
+A drafting scaffold, not boilerplate. Fill each line from a verified fact, or mark it
+`(to be confirmed)` for the interview. Before commit, delete every section that would only
+restate an ecosystem default, every (placeholder) and every comment, this one included.
+The comments mark three kinds of content:
+  FIXED    wording that ships as written
+  EXAMPLE  a line that shows the shape: replace it or delete it
+  ONLY IF  a part that is installed only under the condition named
+Content model and drafting procedure: references/root-file.md.
 -->
 
 # (project name)
 
-<!-- Snapshot: 1–3 sentences. What this is, primary stack with exact versions,
-package manager. Functions like a role prompt. -->
-(to be confirmed: one-sentence purpose). (Stack: language + version, framework, package manager.)
+<!-- The snapshot, as item 1 of the content model defines it. EXAMPLE line: -->
+(to be confirmed: one-sentence purpose). (Stack: language and version, framework and version, package manager.)
 
 ## Commands
 
-<!-- The highest-leverage section: listed commands get used ~160× more.
-Only commands you have actually run, verbatim, with flags. Include timings
-where they change behavior. Always include the single-test form. Name
-non-obvious tooling (uv not pip, just not make). -->
+<!-- Only commands you ran, verbatim, with their flags, and a timing where it changes what
+an agent should run. Always the single-test form. Where a task runner fronts the verbs,
+cite its targets. EXAMPLE lines: -->
 
 ```sh
-(install command)        # (timing)
+(install command)        # (timing, warm or fresh)
 (build command)
 (typecheck command)
 (lint command)
 (test command)           # full suite, (timing)
-(single-test command)    # e.g. run one test file/case
+(single-test command)    # one file or one case
 (dev-server command)     # port, prerequisite services
+(verification command)   # what "done" requires: the checks above and the doc check
 ```
 
 ## Why and where
 
-<!-- Purpose of the key components, then directory-*purpose* lines — not a file
-tree (trees drift and don't help navigation). Name canonical utilities the
-agent should reach for. Critical in monorepos: name apps/packages/services. -->
+<!-- The purpose of the key parts, then one line per directory purpose. No file tree.
+Name the utility an agent should reach for. EXAMPLE lines: -->
 
-- `(dir)/` — (purpose; e.g. "business logic; keep handlers thin")
+- `(dir)/`: (purpose, e.g. "business logic; keep handlers thin")
 - Use (canonical utility, e.g. "the typed client in `src/api/client.ts`"), not (the hand-rolled alternative).
 
 ## Conventions
 
-<!-- Only conventions NOT enforced by a linter/formatter. Pair every
-prohibition with its concrete alternative — bare don'ts degrade output.
-Inferred-but-unconfirmed patterns stay marked until the interview. -->
+<!-- Only what no linter or formatter enforces and an agent would otherwise get wrong.
+Each line is the rule and its reason in one clause; a prohibition names its alternative.
+EXAMPLE line: -->
 
-- Don't (prohibited thing) — use (concrete alternative) instead. (to be confirmed)
+- Don't (prohibited thing); use (concrete alternative), because (reason). (to be confirmed)
 
 ## Boundaries and definition of done
 
-<!-- Never-touch files, generated dirs, migration rules, secrets policy,
-destructive-command rules. Then: what proof is required before claiming a task
-complete (which sensors must pass, evidence captured), and the change-coupling
-rules — which artifact must accompany each kind of change (e.g. bugfix →
-regression test, new feature → test + spec entry, API change → doc update).
-Phrase couplings as checkable completion requirements, never hedged advice
-("might need updating"); keep only couplings that actually hold in this repo.
-Couplings into docs/ route by kind of fact and say what the target does not
-take (references/agents-md.md, content model: definition of done); keep each
-docs/ line only where the repo keeps that doc. -->
+<!-- Files never to touch, generated directories, the secrets policy, destructive
+commands. Then the proof "done" requires, and the couplings that hold in this repository.
+EXAMPLE lines: -->
 
-- Never edit `(generated dir)/` by hand — regenerate with `(command)`.
+- Never edit `(generated dir)/` by hand; regenerate with `(command)`.
 - Never commit secrets; (secrets policy). (to be confirmed)
-- Done means: (verification commands) pass locally with output shown.
-- When (kind of change: bugfix / new feature / API change), the change includes (accompanying artifact: regression test / spec entry / doc update). (to be confirmed)
-- A structural change (a module added or moved, a new dependency between modules) updates its `docs/ARCHITECTURE.md` entry.
-- A change to intended behaviour updates its spec under `docs/product-specs/` in the same change.
-- A change that alters a design adds a dated amendment to its design doc: the delta and the decision, a line or two.
-- An architectural decision no accepted ADR covers is proposed to the user as an ADR before the implementation; only their confirmation creates it.
-- Work that spans sessions runs from a plan in `docs/exec-plans/active/`; its progress, measurements, verification output and review decisions go there and nowhere else.
-- A fact lives in one doc; everywhere else, point to it — a second copy drifts.
-- If reality contradicts this file or docs/, fix the doc as part of the change — never silently work around it.
+- Done means: `(verification command)` passes locally with output shown.
+- A (kind of change: bugfix / feature) includes (what accompanies it: a regression test / a test). (to be confirmed)
+<!-- ONLY IF the repository has user documentation. It is product, so the doc rules
+below do not restrain it. -->
+- A change to user-facing behaviour updates the matching page under `(user-docs path)/` in the same change.
+<!-- FIXED: the three doc rules, in every setup. A rule the user has set for this
+repository replaces the default it changes. -->
+- Keep this file and the docs it points to true: when a change makes a statement false, correct it in the same change; add the entry a pointer below asks for.
+- Improve what they already say without asking. Anything substantially new (a document, a section, a rule, a skill) needs the user's yes: propose it with options and a recommendation, under "Agent-docs feedback" in the PR description if nobody is there to ask. No addition is expected from a task.
+- If a statement here disagrees with the code and the task asks to change neither, change neither: new code follows the surrounding code; report the mismatch. A command or path that fails is corrected.
+<!-- FIXED, ONLY IF agent docs exist beyond this file: -->
+- A document's intro says how to edit it. Read it first.
+- What a task did or measured belongs in the task's plan and the PR description, never in these docs.
+- One fact, one document: point to the document that owns it.
+<!-- FIXED, ONLY IF work in this repository spans sessions. Name the plan store this
+repository uses; `.plan/` is the default. For a plan committed on its branch the line
+ends "then delete the plan": the doc check fails while a plan is tracked. -->
+- Work that spans sessions runs from `.plan/<task>.md`. When it closes, move what is still true to its home, then delete the plan or mark it closed.
+<!-- ONLY IF the user declined a kind of document: one clause per kind. -->
+- Not kept here: (kind), (kind).
 
 ## PR conventions
 
@@ -78,16 +82,11 @@ docs/ line only where the repo keeps that doc. -->
 
 ## Pointers
 
-<!-- The map function: one line per doc kind, carrying its contract — what it
-holds, what stays out, its size where one is set — never a summary of its
-content. With the guidance comments gone, these lines and the couplings above
-are the docs' rules later sessions go by, with or without this skill; never
-point at anything outside the repo (references/agents-md.md, content model:
-pointers). Keep the product-specs and design-docs lines only where the repo
-keeps those docs. -->
+<!-- ONLY IF agent docs exist beyond this file: one line per document or folder that
+exists, carrying the target's contract (references/documents.md, Pointer lines).
+EXAMPLE lines: -->
 
-- `docs/ARCHITECTURE.md` — where things live, what may depend on what, structural invariants; names and points, never explains a mechanism or a reason.
-- `docs/adr/` — one decision per file, never past a page, immutable once accepted; do not contradict accepted ADRs: (list key active ones).
-- `docs/exec-plans/` — work that spans sessions gets a plan in `active/`, with its progress and decision logs, and moves to `completed/` when done; single-session work gets none.
-- `docs/product-specs/index.md` — one spec per capability: intent, promises, non-promises; never restated code or task state.
-- `docs/design-docs/index.md` — one doc per system, a few pages: mechanism, invariants, rejected alternatives, kept true to the design as built; the index entry is the link and the trust label, nothing else.
+- `docs/ARCHITECTURE.md`: boundaries and invariants, one purpose line per module; no mechanisms, no reasons. A new or moved module gets its line.
+- `docs/adr/`: one decision per file; do not contradict the accepted ones: (list the key records). A decision changes by an edit in place or by a superseding record: ask the user which.
+- `docs/product-specs/`: one spec per capability: intent, promises, non-promises. A change to intended behaviour edits its promise, together with the enforcing test.
+- `docs/design-docs/`: one doc per system: mechanism, invariants, rejected alternatives, as built. A design change edits the text in place.

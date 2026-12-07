@@ -58,4 +58,26 @@ suite('package.json', () => {
         assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
         assert.equal(packageVersion(), manifest.version);
     });
+
+    test('is named at its own version by the README and by the agent-experience skill', () => {
+        // The skill tells a repository without a package.json to call an exact
+        // version. A release that leaves the old number there would have every
+        // new setup wire the previous checker.
+        const skill = new URL('../../../skills/agent-experience/', import.meta.url);
+        const texts = [new URL('../README.md', import.meta.url), new URL('SKILL.md', skill)];
+        for (const folder of ['references/', 'assets/']) {
+            for (const name of fs.readdirSync(new URL(folder, skill))) {
+                if (name.endsWith('.md')) texts.push(new URL(folder + name, skill));
+            }
+        }
+        const named = new Map<string, string[]>();
+        for (const url of texts) {
+            for (const [, version] of fs.readFileSync(url, 'utf8').matchAll(/check-agent-docs@(\d+\.\d+\.\d+)/g)) {
+                named.set(version!, [...(named.get(version!) ?? []), url.pathname.split('/').slice(-2).join('/')]);
+            }
+        }
+        assert.deepEqual([...named.keys()], [manifest.version],
+            `these files name another version: ${JSON.stringify(Object.fromEntries(named))}`);
+        assert.ok(named.get(manifest.version)!.includes('references/sensors.md'), 'the skill no longer names a version');
+    });
 });

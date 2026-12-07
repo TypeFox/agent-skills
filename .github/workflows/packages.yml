@@ -1,11 +1,12 @@
 name: Packages
 
 on:
+  # The skill names the package at a version, and a package test compares the two.
   push:
     branches: [main]
-    paths: ['packages/**', '.github/workflows/packages.yml']
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', '.github/workflows/packages.yml']
   pull_request:
-    paths: ['packages/**', '.github/workflows/packages.yml']
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', '.github/workflows/packages.yml']
   workflow_dispatch:
 
 permissions:

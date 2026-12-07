@@ -1,49 +1,43 @@
 <!--
-One file per capability — a stable feature area (auth, routing, viewport),
-never per change — holding *current intended behaviour*, updated in the same
-change as the behaviour. When a spec earns its place (evidence triggers, never
-coverage), its routing (product-specs/index.md, pointed at from AGENTS.md) and
-its lifecycle: references/docs-structure.md, Product specs. Content comes from
-the human (interview answers) and from verified behaviour (tests, captured
-output) — never inferred from the code. *Why* a behaviour was chosen is an ADR
-(assets/adr-template.md), frozen when made. Delete these comments before
-commit.
+One file per capability (a stable feature area, never one change): what it is supposed to
+do now. When one is warranted and how it is proposed: references/documents.md. The content
+comes from the user and from behaviour you observed (tests run, output captured), never
+from reading the code alone. Delete the comments before commit; the "How to edit" line
+stays.
 -->
 
 # (capability name)
 
-**Intent** — (2–4 sentences: why this capability exists, for whom, and what
-"working" means for its users. Human-held knowledge — from the interview, not
-inferred from code.)
+<!-- FIXED: the handling intro, the first lines under the title. -->
+How to edit: this states the current promises. Change a promise in place, together with the test that enforces it; why it was chosen belongs in an ADR, and what a task did in its plan.
+
+**Intent**: (two to four sentences: why this capability exists, for whom, and what "working" means for its users. From the user, not inferred from the code.)
 
 ## Behaviour contract
 
-<!-- Short, testable promises. Each cites the test or check that enforces it —
-a path check_docs.py can verify — or is marked (unverified), which makes it a
-candidate for the next test written here. Add a concrete scenario
-(given/when/then) only for behaviour complex enough to be misread. -->
+<!-- Short, testable promises. A promise that a test enforces cites it by a path the doc
+check can verify, and the test was run before the line was written. A promise nothing
+enforces is not written as enforced: write the test, raise it with the user, or leave the
+promise out. A scenario (given, when, then) only where the behaviour could be misread. -->
 
-- (promise) — enforced by `(test file path)`
-- (promise) — (unverified)
+- (promise): enforced by `(test file path)`
 
 ## Deliberately not promised
 
-<!-- What may change without notice: out-of-scope cases, internals downstream
-code must not rely on, limitations that are accepted rather than bugs. This is
-what lets an agent tell "regression" from "allowed change" — and for libraries
-it marks the semver boundary. Often the highest-value lines in the file. -->
+<!-- What may change without notice: cases out of scope, internals that callers must not
+rely on, limitations that are accepted. This is what lets an agent tell a regression from
+an allowed change; for a library it marks the semver boundary. -->
 
-- (non-promise / accepted limitation)
+- (non-promise or accepted limitation)
 
 ## Surface
 
-<!-- Entry points by *name* (public symbols, config keys — searchable and
-rename-tolerant), not deep file links. Point to docs/generated/ where a
-generated reference exists. -->
+<!-- Entry points by name (public symbols, config keys), not deep file links. Point to a
+generated reference where one exists. -->
 
-- (public symbol / config key) — (one-line role)
+- `(public symbol or config key)`: (its role in one line)
 
 ## Pointers
 
-- (external docs page URL — the user-facing narrative for this capability)
-- (related ADRs, design docs, or specs)
+- (URL of the user-facing page for this capability)
+- (related ADRs, design docs or specs)

@@ -1,34 +1,32 @@
 ---
-# One decision and why it was made, frozen when made. What the capability is
-# supposed to do *now* — the bug-vs-intended adjudicator — is a product-spec
-# (assets/product-spec-template.md).
-# Frontmatter semantics and lifecycle: references/docs-structure.md, Decision
-# records. Only `status` is load-bearing; drop `date` freely.
-status: proposed   # proposed | accepted | superseded — the only field edited after acceptance
+# Only `status` is load-bearing; drop `date` freely. `superseded-by` is set together with
+# `status: superseded` and names the replacing record's file.
+status: proposed   # proposed | accepted | superseded
 date: YYYY-MM-DD   # optional
-superseded-by:     # set together with status: superseded; the replacing ADR's filename
+superseded-by:
 ---
 
 # ADR-NNNN: (decision title, stated as a choice made)
 
+<!-- FIXED: the handling intro, the first line under the title. The folder's pointer line
+in the root file says how a decision changes. Delete these comments before commit. -->
+How to edit: this record states one decision as it stands. Keep it to a page; what a capability promises belongs in its spec, and how a system works in its design doc.
+
 ## Context
 
-(What situation forces a decision? Constraints, forces, and the problem — written so a reader with no session context understands why this came up.)
+(What forces a decision: the constraints and the problem, written so that a reader without this session's context sees why it came up.)
 
 ## Options considered
 
-1. **(Option A)** — (one line: what it is, main trade-off)
-2. **(Option B)** — (one line)
+1. **(Option A)**: (what it is and its main trade-off, one line)
+2. **(Option B)**: (one line; a former choice moves here with the reason it lost)
 
 ## Decision
 
-(The choice, in one or two sentences, active voice: "We use X for Y.")
+(The choice in one or two sentences, active voice: "We use X for Y.")
 
-(Why this option won — the decisive argument, not a rehash of all trade-offs.)
+(Why this option won: the decisive argument, not every trade-off again.)
 
 ## Consequences
 
-(What becomes easier, what becomes harder, what follow-up work this creates. Include the costs — a consequences section with only upsides is unfinished.)
-
-<!-- Accepted ADRs are immutable: to change the decision, write a new ADR, set
-this one's status to superseded, and point superseded-by at the new file. -->
+(What becomes easier, what becomes harder, what follow-up work this creates. A section with only upsides is unfinished.)
