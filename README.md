@@ -48,3 +48,9 @@ npx skills add TypeFox/agent-skills -g -s skill-evals
 Then use `/skill-evals` in your agent to run the evaluation end-to-end. Use a relatively cheap model for this work; evals spawn many subagent runs and can consume a lot of tokens.
 
 Results are written to a local workspace (gitignored) at `skills/{skill-name}-workspace/iteration-{n}/REPORT.md`. Review that report for the benchmark summary, per-test outcomes, and recommendations before iterating on `SKILL.md` or `evals/evals.json`.
+
+## Packages
+
+A tool that a skill hands to the repositories it works on is an npm package under `packages/`, so that the skill and the repository run the same code.
+
+- [`check-agent-docs`](packages/check-agent-docs), on npm as [check-agent-docs](https://www.npmjs.com/package/check-agent-docs): the doc check that the `agent-experience` skill adds to a repository's verification command and CI. It checks the docs a coding agent reads (`AGENTS.md`, `CLAUDE.md`, the documents they point to, the repository's own skills) for dead commands, paths and links, and against a size budget.
