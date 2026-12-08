@@ -60,8 +60,6 @@ Unattended, the pacing changes and the protocol does not. Do all the drafting fi
 | tolerated debt | the tracker; a boundary line where it changes what an agent must do |
 | anything else | nowhere |
 
-A declined document kind is recorded in the root file (`documents.md`, Proposing a document).
-
 ## Triage for specs and design docs
 
 Half of the evidence for these two kinds is held by the user. The questions ask for product facts, never whether the user wants specs:

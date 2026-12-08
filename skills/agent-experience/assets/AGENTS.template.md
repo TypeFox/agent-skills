@@ -6,7 +6,7 @@ The comments mark three kinds of content:
   FIXED    wording that ships as written
   EXAMPLE  a line that shows the shape: replace it or delete it
   ONLY IF  a part that is installed only under the condition named
-Content model and drafting procedure: references/root-file.md.
+Content model: references/root-file.md.
 -->
 
 # (project name)

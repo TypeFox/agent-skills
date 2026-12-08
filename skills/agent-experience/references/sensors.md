@@ -14,7 +14,7 @@ A check that fails must fail visibly, with a non-zero exit and a finding. A miss
 
 ## Self-correction messages
 
-A check's output lands in the agent's context at the moment it can act, so the message is the guidance. Override the stock output. Each message carries four parts: what is wrong, why the rule exists, what to do instead, and how a legitimate exception is recorded. The message recaps the rule, so the prose line it replaces is deleted (`writing.md`, The ladder). Where the rule stays in a document as well (an invariant in `ARCHITECTURE.md`), the message names the document and the document names the check.
+A check's output lands in the agent's context at the moment it can act, so the message is the guidance. Override the stock output. Each message carries four parts: what is wrong, why the rule exists, what to do instead, and how a legitimate exception is recorded. Where the rule stays in a document as well (an invariant in `ARCHITECTURE.md`), the message names the document and the document names the check.
 
 ```
 ✖ no-direct-http: OrderSync.ts:41 constructs its own HTTP client.
@@ -32,8 +32,6 @@ Three patterns for the exception:
 - **Suppression with a reason**, for judgment calls: allowed inline, the reason mandatory, every suppression visible in review.
 - **A raised threshold**, for numeric rules (file length, complexity): invite a slightly higher configured value where refactoring is unwarranted. The rule stays armed and fires again if things worsen.
 - **Remediation by context**: where one rule needs different fixes per layer (the backend uses the structured logger, the frontend does not log), the message says which applies.
-
-A check with a stock message is half installed.
 
 ## Proof
 
@@ -63,7 +61,7 @@ The arguments a setup decides:
 - `--docs-dir <dir>`: the agent-docs path, where it is not `docs/`. Where `docs/` is the user manual, name the path the user chose; until there is one, keep the manual out with `--exclude 'docs/*'`, so that it is not counted as agent docs.
 - `--skills-dir` and `--plans-dir` where those folders differ from the defaults; `--exclude <glob>` for fixtures that are broken on purpose; `--require-docs` in CI, so that deleting the docs does not turn the gate green.
 
-**Reading its output.** An error fails the run; a warning fails it under `--strict`. Exit status 3 means that a plan file is still tracked and nothing else fails: expected while the task runs, a failure of the pull request. The *correction prompt* lists doc lines that cite what the change touched: re-read each against the change, and correct it where it no longer holds; "still true" is a valid result. `--report` prints the volume table (bytes per kind, the always-loaded set, the change against the base) and one `NOT DELIVERABLE` line per hard failure. A flagged universal claim ("one test file per module") is enumerated against the directory or reworded.
+**Reading its output.** An error fails the run; a warning fails it under `--strict`. Exit status 3 means that a plan file is still tracked and nothing else fails: expected while the task runs, a failure of the pull request. The *correction prompt* lists doc lines that cite what the change touched. `--report` prints the volume table (bytes per kind, the always-loaded set, the change against the base) and one `NOT DELIVERABLE` line per hard failure.
 
 ## Getting a session to run its checks
 

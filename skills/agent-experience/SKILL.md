@@ -17,7 +17,7 @@ description: >-
 
 AX is how well a coding agent can find its way in a repository, check its own work and change it safely. This skill makes a repository carry, in the cheapest durable form, what an agent would otherwise get wrong, and gives the agent the means to verify what it did. What it leaves stays small and true without it. Two observations drive it:
 
-- **An agent re-reads the repository on every task**, and every always-loaded line is paid for on every task. Give it what it would otherwise get wrong, and nothing it can read from the code.
+- **An agent re-reads the repository on every task**, and every always-loaded line is paid for on every task. Give it nothing it can read from the code.
 - **A mistake is evidence about the repository**: context missing, context wrong, or code that misleads. Diagnose which before writing; two of the three are fixed by deleting or by changing code.
 
 **The honest test** is the one success criterion, in two halves. *Outcome:* an agent given a real ticket, with no human help, reliably reaches a green verification suite and a diff a reviewer accepts. *Standing cost:* it gets there with agent docs that are no less true than the task found them and within their budget, and anything substantially new in them was accepted by the user or a reviewer. Readiness checklists and scores are diagnostics, never targets.

@@ -23,7 +23,7 @@ What a setup can build beyond the rules it found; turning one rule into a check 
 
 - **A deterministic environment**: lock files, pinned toolchains, a devcontainer. Whatever an agent needs installs and runs in a sandbox without ceremony.
 - **One bootstrap command** per checkout. The strongest form boots the application per git worktree, which browser and observability sensing require.
-- **A task-runner surface**: one verb set (`root-file.md` lists the verbs) in the Makefile, justfile or package scripts. With its listing in the root file, it is the guide with a measured effect on what agents run (`evidence.md`).
+- **A task-runner surface**: one verb set (`root-file.md` lists the verbs) in the Makefile, justfile or package scripts.
 - **Scaffolding and generators**, so that an agent never invents a layout.
 - **Codemods as commands**, so that a migration is executed, not re-derived per session.
 - **Code intelligence**: a language server for navigation and types. For a DSL, the language server, validators and generators are the computational half of the setup.

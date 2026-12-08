@@ -30,7 +30,7 @@ For a documentation site, find the content source and the mapping from content p
 - *Claims against enforcement*: for each rule stated in a doc or an instruction file, does a check enforce it? A prose-only rule is a candidate for a higher rung in Phase 3.
 - *Enforcement against claims*: for each sensor, is it gating or advisory, and can it fire? An ignored advisory sensor is a gap with a green badge.
 
-**The volume baseline.** Run the doc check with `--report` and keep the table: bytes per kind, the always-loaded set, project skills and their descriptions. The hand-over shows it beside the final table.
+**The volume baseline.** Run the doc check with `--report` and keep its table; the hand-over shows it beside the final one.
 
 ## Phase 2: verify by execution
 
@@ -77,7 +77,7 @@ What every setup gets:
 
 Only where agent docs exist beyond the root file: the pointer lines with their contracts, the handling intro in each document, and the template's shared handling lines. Only where work spans sessions: the plan line and the plan store's `.gitignore` entry. A document kind the user declined goes into the "Not kept here" line.
 
-The template's comments say which wording is fixed, which is an example and which part is installed under a condition; delete all of them. Change no application code: wiring a check touches configuration, the task runner and CI.
+Delete the template's comments. Change no application code: wiring a check touches configuration, the task runner and CI.
 
 When you changed a manifest, run the frozen or fresh install again after the last edit, so that the lock file you deliver is the one that was proven.
 
@@ -108,7 +108,7 @@ Open items go to the tracker where there is one, otherwise into the final messag
 
 ## Readiness checks
 
-A yes-or-no pass that reveals neglect, in Phase 1 to orient and in Phase 6 to show movement. It is a diagnostic: a repository can pass every item and still be miserable to work in.
+A yes-or-no pass that reveals neglect, in Phase 1 to orient and in Phase 6 to show movement.
 
 1. A root instruction file exists, hand-verified, naming the stack with versions?
 2. Every command in it runs verbatim from a fresh checkout?

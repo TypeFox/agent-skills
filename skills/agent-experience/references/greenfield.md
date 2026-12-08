@@ -12,7 +12,7 @@ With no code to audit, the interview leads (`interview.md` owns the protocol). T
 6. **Workflow and review.** Who reviews, what merges without review, which pull-request conventions hold? Does work here span sessions? One person with agents needs other gates than a team with agents: recommend accordingly.
 7. **Constraints of the organisation.** Mandated tooling, registries or CI? Secrets management? Anything agents must never touch?
 
-Where the user skips a question in themes 5 to 7, record it as open and proceed with the recommended default, labelled as one. Themes 1 to 4 wait for the user.
+Where the user skips a question in themes 5 to 7, record it as open and proceed with the recommended default, labelled as one.
 
 Fabrication is cheapest here: with no repository to contradict you, an invented detail (a location, a predecessor system, a database "the user mentioned") reads like fact. Every statement is the user's words, a labelled default or a marker.
 

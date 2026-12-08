@@ -17,10 +17,7 @@ When the file has to shrink, cut from the bottom.
 
 ## Drafting
 
-1. Start from `assets/AGENTS.template.md`. Its comments mark fixed wording, examples and the parts installed only under a condition.
-2. Fill a line only from a verified fact: a command that was run, a file that was read, the user's words. Everything else is a `(to be confirmed)` marker for the interview.
-3. Delete each section that would only restate an ecosystem default, and every comment and placeholder before commit.
-4. Never ship raw generation: the output of a tool's init command, like this template, is a draft to be edited against the repository.
+Start from `assets/AGENTS.template.md`; its opening comment is the drafting procedure. Never ship raw generation: the output of a tool's init command, like the template, is a draft to be edited against the repository.
 
 ## Projections
 
