@@ -141,12 +141,30 @@ function skillFiles(root: string, layout: Layout): string[] {
     return found;
 }
 
+/** The Markdown files of the project skills, without those that --exclude or gitignore leave out. */
+export function projectSkillFiles(root: string, layout: Layout): string[] {
+    const excluded = excluder(layout.exclude);
+    const skills = skillFiles(root, layout).filter(file => !excluded(toPosix(path.relative(root, file))));
+    const ignored = gitIgnored(root, skills);
+    return skills.filter(file => !ignored.has(file));
+}
+
+/**
+ * Whether the files hold a project skill: a SKILL.md directly in a skill's
+ * folder. Discovery does not list skills, so a repository whose only agent docs
+ * are skills would otherwise read as one without agent docs.
+ */
+export function holdsSkill(root: string, files: readonly string[], layout: Layout): boolean {
+    return files.some(file => {
+        const rel = toPosix(path.relative(root, file));
+        return layout.skillsDirs.some(dir => rel.startsWith(`${dir}/`)
+            && rel.slice(dir.length + 1).split('/').length === 2 && rel.endsWith('/SKILL.md'));
+    });
+}
+
 /** The working tree. `docs` are the files discovery found; the project skills are added here. */
 export function workingTree(root: string, docs: readonly string[], layout: Layout): Tree {
-    const excluded = excluder(layout.exclude);
-    let skills = skillFiles(root, layout).filter(file => !excluded(toPosix(path.relative(root, file))));
-    const ignored = gitIgnored(root, skills);
-    skills = skills.filter(file => !ignored.has(file));
+    const skills = projectSkillFiles(root, layout);
     const candidates = [...docs, ...skills].map(file => toPosix(path.relative(root, file)));
     const resolve = (rel: string): string => path.join(root, ...rel.split('/'));
     return {

@@ -8,7 +8,8 @@ import { Checker, type Finding, renderFinding, type Skip } from './checker.ts';
 import { type Correction, findCorrections, renderCorrections } from './corrections.ts';
 import { discoverDocs } from './discovery.ts';
 import {
-    classify, DEFAULT_LAYOUT, type Inventory, type Layout, revisionTree, takeInventory, workingTree
+    classify, DEFAULT_LAYOUT, holdsSkill, type Inventory, type Layout, projectSkillFiles, revisionTree,
+    takeInventory, workingTree
 } from './inventory.ts';
 import { type Budgets, renderSizes, renderVolume, RepoChecker } from './repo.ts';
 import { splitLines } from './text.ts';
@@ -229,7 +230,10 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
         }
     }
 
-    if (!docs.length) {
+    // Project skills are agent docs, and the repository pass finds them. A
+    // repository whose only agent docs are skills goes on to that pass, so
+    // that its skills are checked and --report measures them.
+    if (!docs.length && !(wholeRepository && holdsSkill(root, projectSkillFiles(root, layout), layout))) {
         if (gitignored) {
             // Docs exist, and gitignore filtering, which the user never asked
             // for and cannot see, removed every one. Exit 0 would pass a

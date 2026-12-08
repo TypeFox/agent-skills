@@ -18,7 +18,7 @@ npx --no-install check-agent-docs AGENTS.md docs/ARCHITECTURE.md   # check what 
 In a repository without a `package.json`, call an exact version in the verification command and the CI job, so that every session and every CI run uses the same checks:
 
 ```sh
-npx check-agent-docs@0.1.0
+npx check-agent-docs@0.1.1
 ```
 
 ## What a doc cites
@@ -110,9 +110,9 @@ With a directory as argument, or with none, the check discovers:
 - every Markdown file under the agent-docs path, `docs/` unless `--docs-dir` names another
 - for the checks on the docs as a set: `SKILL.md` of each project skill, the Markdown files beside it and those under its `references/`
 
-Files under build-output directories are left out. So are files that git ignores, and files that match an `--exclude` glob. Files named on the command line are always checked.
+Files under build-output directories are left out. So are files that git ignores, and files that match an `--exclude` glob. Files named on the command line are always checked. A repository whose only agent docs are project skills is checked and measured like any other.
 
-If the filters remove every doc that was found, the run does not pass quietly: docs that were all gitignored are an error, and docs that were all excluded are a warning. A gate that discovers nothing would otherwise report success forever.
+If the filters remove every doc that was found, and no project skill is left, the run does not pass quietly: docs that were all gitignored are an error, and docs that were all excluded are a warning. A gate that discovers nothing would otherwise report success forever.
 
 ## What the check touches
 

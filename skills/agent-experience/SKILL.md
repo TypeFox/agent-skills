@@ -62,7 +62,7 @@ Say which mode you chose, why, and what you will deliver before you start; Consu
 3. **Distill and draft.** Read `references/writing.md` and `references/root-file.md`, and `references/documents.md` where documents exist or the audit suggests one. Give each candidate statement the first rung that holds it, and list removal candidates beside what remains. Draft the root file from `assets/AGENTS.template.md`. *Done when* every unknown is a `(to be confirmed)` marker and no guess is unmarked.
 4. **Interview.** Read `references/interview.md`. Open with the residue proposal, whose items that file lists; a document beyond the root file enters it only with evidence from the audit. Then ask only the markers that block an admitted line. *Done when* each marker is resolved or recorded as open.
 5. **Build.** Read `references/sensors.md`, and `references/catalog.md` to choose beyond the rules you found. Build what `references/setup.md` lists for Phase 5: the root file with a projection per tool, the checks with their self-correction messages, the doc check in the verification command and CI, and the documents the user accepted (`references/documents.md`), no others. *Done when* all of it is wired and every new command and check is listed in the root file.
-6. **Prove and hand over.** Prove that each new or changed check fires, for every category the docs say it covers; undo each probe by an explicit edit; remove the caches your runs created, anywhere in the tree (`references/sensors.md`, Proof). Run the whole verification command against the final state, then the claim check, and write the hand-over (`references/setup.md`). *Done when* the proofs are captured, the tree is clean, and the claim check and the doc check pass.
+6. **Prove and hand over.** Prove that each new or changed check fires, for every category the docs say it covers; undo each probe by an explicit edit; remove the caches your runs created, anywhere in the tree (`references/sensors.md`, Proof). Run the whole verification command against the final state, draft the hand-over, then run the claim check (`references/setup.md`). *Done when* the proofs are captured, the tree is clean, and the claim check and the doc check pass.
 
 Unattended (on positive evidence only; `references/interview.md`), build what needs no yes and ship the proposals and open questions as one ordered list.
 
@@ -102,7 +102,7 @@ Read `references/improve.md` and `references/writing.md`, and `references/docume
 6. Report the findings before the first edit, mechanical fixes apart from judgment calls.
 7. Edit item by item. Lines you have no reason to touch stay byte-identical; never rewrite a file whole.
 8. Install the doc rules and the doc check where they are absent; leave a rule the user has set.
-9. Read Phase 6 in `references/setup.md` and close by it: the final verification run, the claim check, the hand-over. "Nothing to do" is a correct result.
+9. Read Phase 6 in `references/setup.md` and close by it: the final verification run, the drafted hand-over, the claim check. "Nothing to do" is a correct result.
 
 ## Consult
 
@@ -115,4 +115,4 @@ A question deserves an answer, not a preamble: no phases, no mode statement.
 
 ## Before you finish
 
-In every mode: each command you wrote down was run. Each claim you wrote traces to evidence. Nothing was added that the user did not ask for or accept. Each fact has one owner, and each tool in play has its projection. Open questions are stated as open. Nothing your runs created is left in the tree.
+In every mode: each command you wrote down was run. Each claim you wrote traces to evidence, the hand-over's too: a count, a size or a proof comes from captured output, not memory. Nothing was added that the user did not ask for or accept. Each fact has one owner, and each tool in play has its projection. Open questions are stated as open. Nothing your runs created is left in the tree.

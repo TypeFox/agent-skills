@@ -30,7 +30,7 @@ For a documentation site, find the content source and the mapping from content p
 - *Claims against enforcement*: for each rule stated in a doc or an instruction file, does a check enforce it? A prose-only rule is a candidate for a higher rung in Phase 3.
 - *Enforcement against claims*: for each sensor, is it gating or advisory, and can it fire? An ignored advisory sensor is a gap with a green badge.
 
-**The volume baseline.** Run the doc check with `--report` and keep the table: bytes per kind, the always-loaded set, project skills and their descriptions. The hand-over shows it beside the final table. Where the repository has no instruction file and no docs folder yet, the check has nothing to report, project skills included: measure the skill folders by hand.
+**The volume baseline.** Run the doc check with `--report` and keep the table: bytes per kind, the always-loaded set, project skills and their descriptions. The hand-over shows it beside the final table.
 
 ## Phase 2: verify by execution
 
@@ -85,7 +85,7 @@ When you changed a manifest, run the frozen or fresh install again after the las
 
 **Prove** each new or changed check by the protocol in `sensors.md` (Proof). Then run the whole verification command against the final state and fix what fails.
 
-**The claim check** covers every doc this session wrote or changed, and every comment and message it wrote into code or configuration. Re-read each as a sceptical reviewer, after your last change, and trace every factual claim to captured output, a file you read or the user's words.
+**The claim check** covers every doc this session wrote or changed, every comment and message it wrote into code or configuration, and the drafted hand-over. Re-read each as a sceptical reviewer, after your last change, and trace every factual claim to captured output, a file you read or the user's words.
 
 - A generalisation ("every module has a test file") is verified exhaustively or weakened. The doc check flags claims quantified over a directory.
 - A command appears exactly as it was proven in the delivered copy.

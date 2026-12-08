@@ -95,7 +95,37 @@ suite('TestMain', () => {
         assert.ok(run.out.includes('nothing to check'));
     });
 
-    test('test_all_docs_gitignored_is_an_error', { skip: !hasGit() && 'git not available' }, () => {
+    test('test_repo_with_only_skills_is_checked', () => {
+        // Project skills are agent docs. A repository with no instruction file
+        // and no docs folder still has its skills checked and measured.
+        const root = tmp();
+        write(root, '.claude/skills/release/SKILL.md', '---\nname: other\ndescription: Cut a release.\n---\nSteps.\n');
+        const run = runMain([root]);
+        assert.equal(run.status, 1);
+        assert.ok(!run.out.includes('nothing to check'));
+        assert.ok(run.out.includes('`name: other`'));
+    });
+
+    test('test_report_measures_repo_with_only_skills', () => {
+        const root = tmp();
+        write(root, '.claude/skills/release/SKILL.md', '---\nname: release\ndescription: Cut a release.\n---\nSteps.\n');
+        const run = runMain(['--report', root]);
+        assert.equal(run.status, 0);
+        assert.match(run.out, /project skills, descriptions \(always loaded\) +1 +14\n/);
+        assert.ok(run.out.includes('Result: DELIVERABLE'));
+        assert.equal(runMain(['--require-docs', root]).status, 0);
+    });
+
+    test('test_skill_folder_without_skill_md_is_no_agent_doc', () => {
+        // Without a SKILL.md a folder is no skill, so there is still nothing to check.
+        const root = tmp();
+        write(root, '.claude/skills/release/notes.md', 'Draft.');
+        const run = runMain([root]);
+        assert.equal(run.status, 0);
+        assert.ok(run.out.includes('nothing to check'));
+    });
+
+    test('test_all_docs_gitignored_is_an_error',{ skip: !hasGit() && 'git not available' }, () => {
         // Invisible filtering removed every doc. Exit 0 would report success
         // for a repository the check cannot read.
         const root = tmp();
