@@ -1,6 +1,6 @@
 {
   "name": "check-agent-docs",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Checks the docs a coding agent reads (AGENTS.md, CLAUDE.md and what they point to): the commands, paths, links and pointers they cite must exist.",
   "keywords": [
     "agents-md",

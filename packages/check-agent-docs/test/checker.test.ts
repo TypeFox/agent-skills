@@ -124,6 +124,17 @@ suite('TestPathResolution', () => {
         const root = tmp();
         assert.ok(firstSegmentAnchored('./anything', root, root));
     });
+
+    test('test_dot_folder_keeps_its_dot', () => {
+        // `.github` is the segment, not `github`: only a leading `./` is
+        // stripped, never the dot that begins a name.
+        const root = tmp();
+        mkdir(root, '.github');
+        mkdir(root, 'next');
+        assert.ok(firstSegmentAnchored('.github/workflows/ci.yml', root, root));
+        assert.ok(firstSegmentAnchored('./.github/workflows/ci.yml', root, root));
+        assert.ok(!firstSegmentAnchored('.next/static/app.js', root, root)); // a build dir, though `next/` exists
+    });
 });
 
 suite('TestResolveAdr', () => {
@@ -217,6 +228,37 @@ suite('TestInlinePathChecks', () => {
         mkdir(root, 'scripts');
         const doc = write(root, 'AGENTS.md', 'Run `scripts/gone.py` first.');
         assert.deepEqual(cited(errors(runChecker(root, doc))), ['scripts/gone.py']);
+    });
+
+    test('test_dot_folder_paths_are_judged', () => {
+        // A path under `.github/` was once read as `github/` and never judged,
+        // so a dead workflow reference passed.
+        const root = tmp();
+        write(root, '.github/workflows/ci.yml');
+        const doc = write(root, 'AGENTS.md', 'CI is `.github/workflows/ci.yml`, not `.github/workflows/gone.yml`.');
+        const checker = runChecker(root, doc);
+        assert.deepEqual(cited(errors(checker)), ['.github/workflows/gone.yml']);
+        assert.equal(checker.checked, 2);
+        assert.equal(checker.skipped.length, 0);
+    });
+
+    test('test_unanchored_dot_folder_skip_names_the_dot', () => {
+        const root = tmp();
+        const doc = write(root, 'AGENTS.md', 'The container is `.devcontainer/devcontainer.json`.');
+        const checker = runChecker(root, doc);
+        assert.equal(checker.findings.length, 0);
+        assert.deepEqual(checker.skipped.map(s => s.token), ['.devcontainer/devcontainer.json']);
+        assert.ok(checker.skipped[0]!.reason.includes('".devcontainer"'));
+    });
+
+    test('test_dot_build_dir_paths_skipped_as_build_output', () => {
+        const root = tmp();
+        mkdir(root, '.next');
+        const doc = write(root, 'AGENTS.md', 'The bundle lands in `.next/static/app.js`.');
+        const checker = runChecker(root, doc);
+        assert.equal(checker.findings.length, 0);
+        assert.equal(checker.checked, 0);
+        assert.ok(checker.skipped[0]!.reason.includes('build/output'));
     });
 
     test('test_existing_path_is_clean', () => {

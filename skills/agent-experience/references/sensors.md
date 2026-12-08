@@ -52,7 +52,7 @@ The `check-agent-docs` package fails on dead commands, paths, links and anchors 
 **Wiring it** into the verification command and the CI job, by one of two routes:
 
 - A repository with a `package.json` installs it as a dev dependency, which the lock file fixes, and calls `npx --no-install check-agent-docs`. Write the flag exactly so: after the newer spelling `--no`, npx reads the check's options as npm's own.
-- Any other repository calls the exact version, `npx check-agent-docs@0.1.1`. Without a Node runner, the fallback is a size test of a few lines in the repository's own test framework: the bytes of the always-loaded files against the budget.
+- Any other repository calls the exact version, `npx check-agent-docs@0.1.2`. Without a Node runner, the fallback is a size test of a few lines in the repository's own test framework: the bytes of the always-loaded files against the budget.
 
 The arguments a setup decides:
 

@@ -18,7 +18,7 @@ npx --no-install check-agent-docs AGENTS.md docs/ARCHITECTURE.md   # check what 
 In a repository without a `package.json`, call an exact version in the verification command and the CI job, so that every session and every CI run uses the same checks:
 
 ```sh
-npx check-agent-docs@0.1.1
+npx check-agent-docs@0.1.2
 ```
 
 ## What a doc cites

@@ -18,7 +18,7 @@ import { type Frontmatter, parseFrontmatter } from './frontmatter.ts';
 import { headingText, inlineLinks } from './markdown.ts';
 import type { Level, RuleId } from './rules.ts';
 import {
-    afterLastDot, B_END, B_START, compareText, hasAny, lstripChars, rstrip, rstripChars, splitLines,
+    afterLastDot, B_END, B_START, compareText, hasAny, rstrip, rstripChars, splitLines,
     splitWhitespace, strip, W, WS
 } from './text.ts';
 
@@ -444,11 +444,23 @@ export function splitCrossRepo(token: string): [string, string] | null {
 }
 
 /**
+ * The first segment of a path token. Leading `./` prefixes go; the dot that
+ * begins a name stays, so `.github/workflows/ci.yml` starts with `.github`.
+ */
+function firstSegment(token: string): string {
+    let rest = token;
+    while (rest.startsWith('./')) {
+        rest = rest.slice(2);
+    }
+    return rest.split('/')[0]!;
+}
+
+/**
  * A path with a slash is judged only when its first segment exists as a
  * directory; otherwise it may be a MIME type or a URL fragment.
  */
 export function firstSegmentAnchored(token: string, root: string, docDir: string): boolean {
-    const segment = lstripChars(token, './').split('/')[0]!;
+    const segment = firstSegment(token);
     if (BUILD_DIRS.has(segment)) {
         return false;
     }
@@ -925,8 +937,8 @@ export class Checker {
             this.checkCrossRepo(crossRepo, token, rel, lineno);
             return;
         }
-        const firstSegment = lstripChars(token, './').split('/')[0]!;
-        if (token.includes('/') && BUILD_DIRS.has(firstSegment)) {
+        const segment = firstSegment(token);
+        if (token.includes('/') && BUILD_DIRS.has(segment)) {
             this.noteSkip(rel, lineno, token,
                 'under a build/output directory, which may legitimately not exist — not judged');
             return;
@@ -936,7 +948,7 @@ export class Checker {
         // reference is exempt: it is unambiguously a link between docs.
         if (token.includes('/') && !token.endsWith('.md') && !firstSegmentAnchored(token, this.root, docDir)) {
             this.noteSkip(rel, lineno, token,
-                `first segment "${firstSegment}" is not a directory next to this doc or at the repo root, so this `
+                `first segment "${segment}" is not a directory next to this doc or at the repo root, so this `
                 + 'may not be a repo path — not judged; if it is one, cite it relative to this doc or the root');
             return;
         }
