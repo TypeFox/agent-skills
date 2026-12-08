@@ -38,7 +38,7 @@ Write "AX" and "agent-ready" in what you produce, never "harness", which also na
 1. **The residue is the product.** This skill is absent from most later sessions, so what should hold later ships as a line in the repository or as a check. A session ends by listing what it left and what it removed, with sizes.
 2. **Evidence before assertion.** A command is run and its output captured before it is written down. A fact traces to the repository, to captured output or to the user's words. A change is proven at the observable output (the rendered page, the emitted file, the API response), since code-level checks stay green over wrong output.
 3. **Prose is the last exit.** A lesson takes the first form that holds it: code that stops misleading, a check in a tool the repository already runs, a bespoke check, a comment at the site, a scoped doc, a line in the root file. The higher form deletes the prose it replaces (`references/writing.md`, The ladder).
-4. **Corrections flow; additions are admitted.** Correcting a statement that a change made false is a duty, and no addition is expected from a task. Anything substantially new (a document, a section, a rule, a skill) needs the user's yes, asked with options and a recommendation, because agents left alone file far too much. Convention decides a document's shape and place, never its existence.
+4. **Corrections flow; additions are admitted.** Correcting a statement that a change made false is a duty, and no addition is expected from a task. Anything substantially new (a document, a section, a rule, a project skill) needs the user's yes, asked with options and a recommendation, because agents left alone file far too much. Convention decides a document's shape and place, never its existence.
 5. **Every statement has a store and an exit.** Agent docs hold what is true now. Task state lives in a plan that ends with its task. What a task learned about the docs goes to the change record. Git holds the past: no amendment logs, no completed plans.
 6. **What must hold is sensed.** A repository regulates only what some sensor observes, so a rule that matters gets a check that can fire, with a message that says what to do instead. Fast checks run in the coding session, costly ones after integration or on a schedule. The agent docs get a sensor of their own, the doc check, because code checks cannot see them decay.
 
@@ -101,7 +101,7 @@ Read `references/improve.md` and `references/writing.md`, and `references/docume
 5. Give each item one outcome: keep, update, consolidate, replace, delete, or move up the ladder. A cut quotes its evidence.
 6. Report the findings before the first edit, mechanical fixes apart from judgment calls.
 7. Edit item by item. Lines you have no reason to touch stay byte-identical; never rewrite a file whole.
-8. Install the doc rules and the doc check where they are absent; leave a rule the user has set.
+8. Install what `references/setup.md` lists for Phase 5, where it is absent; leave a rule the user has set.
 9. Read Phase 6 in `references/setup.md` and close by it: the final verification run, the drafted hand-over, the claim check. "Nothing to do" is a correct result.
 
 ## Consult

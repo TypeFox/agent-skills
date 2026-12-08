@@ -116,7 +116,7 @@ A yes-or-no pass that reveals neglect, in Phase 1 to orient and in Phase 6 to sh
 4. Boundaries are stated (files never to touch, generated folders, the secrets policy)?
 5. The definition of done says what proof is required and what accompanies each kind of change, and carries the doc rules?
 6. Fast sensors exist in the session (typecheck, lint, fast tests), and CI mirrors them?
-7. The doc check runs in the verification command and in CI?
+7. The doc check runs in the verification command, and CI mirrors it on every change?
 8. The always-loaded set is within a budget somebody chose?
 9. In a monorepo: nested instruction files where the root cannot carry the detail?
 

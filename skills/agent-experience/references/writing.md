@@ -27,7 +27,7 @@ Walking it:
 - A **correction** replaces a statement that a change made false. It is a duty, made in the same change, unasked. Correct the statement; delete it only when nothing true replaces it.
 - A **required entry** completes a document's own contract, such as the purpose line of a new module. It is a duty too, and the pointer line to that document says when one is due.
 - An **improvement** makes what a document already says truer, clearer or shorter: updating, tightening, merging duplicates. It needs no permission and is no duty.
-- Something **substantially new** is a new document, section, rule or skill, and equally a new topic or convention inside an existing one. It needs the yes of the user in the session or of the reviewer, unless the user has set another rule for this repository. Propose it with options and a recommendation; for a document, `documents.md` says how.
+- Something **substantially new** is a new document, section, rule or project skill, and equally a new topic or convention inside an existing one. It needs the yes of the user in the session or of the reviewer, unless the user has set another rule for this repository. Propose it with options and a recommendation; for a document, `documents.md` says how.
 
 A proposal passes four tests: without the statement an agent would make a mistake it would not otherwise make (the litmus test); that mistake has recurred or would be costly; the statement has no other home, and the code counts as a home; it carries its reason in one clause.
 
@@ -45,7 +45,7 @@ A proposal passes four tests: without the statement an agent would make a mistak
 
 ## What goes on the line
 
-The rule and its reason in one clause. A bare issue or pull-request number where one exists. The outside condition the rule depends on, where there is one. A prohibition names its alternative ("don't construct HTTP clients; use `apiClient` from `lib/http`"), because a bare don't makes an agent cautious and over-exploratory. Dates, model names and the incident's story go into the commit message, which `git log -S` finds from the line.
+The rule and its reason in one clause. A bare issue or pull-request number where one exists, never the hash or subject of a branch's commit, which a squash merge drops. The outside condition the rule depends on, where there is one. A prohibition names its alternative ("don't construct HTTP clients; use `apiClient` from `lib/http`"), because a bare don't makes an agent cautious and over-exploratory. Dates, model names and the incident's story go into the commit message, which `git log -S` finds from the line.
 
 ## What never earns a line
 

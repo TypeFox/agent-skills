@@ -54,6 +54,8 @@ The `check-agent-docs` package fails on dead commands, paths, links and anchors 
 - A repository with a `package.json` installs it as a dev dependency, which the lock file fixes, and calls `npx --no-install check-agent-docs`. Write the flag exactly so: after the newer spelling `--no`, npx reads the check's options as npm's own.
 - Any other repository calls the exact version, `npx check-agent-docs@0.1.2`. Without a Node runner, the fallback is a size test of a few lines in the repository's own test framework: the bytes of the always-loaded files against the budget.
 
+In CI the doc check runs on every change, with no path filter: a change to code alone kills a cited command or path.
+
 The arguments a setup decides:
 
 - `--budget-always-loaded <bytes>` and `--budget-all <bytes>`. The budgets are the user's. Propose the measured size plus headroom for the changes you expect, and show both values in the residue proposal. Without the arguments the sizes are printed and nothing fails. An agent never raises a budget on its own: it asks, or it proposes the new value in the pull request with its reason. Cutting or moving text to get under a budget is no fix (`writing.md`, When a statement leaves).
@@ -65,7 +67,7 @@ The arguments a setup decides:
 
 ## Getting a session to run its checks
 
-Agents skip checks. The mechanisms, in increasing reliability: a line in the root file (cheapest, and skipped under pressure); an agent hook, such as one after file edits; a git pre-commit hook, a reliable forcing point where commits are small; CI, which nobody skips. An agent may also read a check's script and predict its result instead of running it; where that matters, ship the check as a binary it can only run. Put the fast checks into one verification command and name it in the definition of done. Ask for each relevant check once, with its output captured: "always verify everything before you finish" adds no evidence and invites reruns of green work.
+Agents skip checks. The mechanisms, in increasing reliability: a line in the root file (cheapest, and skipped under pressure); an agent hook, such as one after file edits; a git pre-commit hook, a reliable forcing point where commits are small; CI, which nobody skips. An agent may also read a check's script and predict its result instead of running it; where that matters, ship the check as a binary it can only run. Put the fast checks into one verification command and name it in the definition of done. CI runs them with the same arguments, adding only what needs CI, on every change that can break them, so that the session and CI reach one verdict. Ask for each relevant check once, with its output captured: "always verify everything before you finish" adds no evidence and invites reruns of green work.
 
 ## Checks outside the coding session
 
