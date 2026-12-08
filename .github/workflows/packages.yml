@@ -2,11 +2,12 @@ name: Packages
 
 on:
   # The skill names the package at a version, and a package test compares the two.
+  # The job also checks this repository's agent docs, so a change to them runs it too.
   push:
     branches: [main]
-    paths: ['packages/**', 'skills/agent-experience/**/*.md', '.github/workflows/packages.yml']
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', 'AGENTS.md', 'CLAUDE.md', '.github/workflows/packages.yml']
   pull_request:
-    paths: ['packages/**', 'skills/agent-experience/**/*.md', '.github/workflows/packages.yml']
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', 'AGENTS.md', 'CLAUDE.md', '.github/workflows/packages.yml']
   workflow_dispatch:
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
           "$RUNNER_TEMP"/check-agent-docs-*.tgz
       # The call the README gives a repository that installs the package. It must find the installed copy
       # and hand it the options: --strict fails the run if npx takes --exclude for an option of npm.
-      - run: npx --no-install check-agent-docs --strict --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+      - run: npx --no-install check-agent-docs --strict --budget-always-loaded 13000 --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
         working-directory: ${{ runner.temp }}/installed
       # The eval fixtures are broken on purpose, so findings are expected there. A crash is not; it writes to stderr.
       - run: |
@@ -55,5 +56,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npx --no-install check-agent-docs --strict --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+      - run: npx --no-install check-agent-docs --strict --budget-always-loaded 13000 --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
         working-directory: ${{ runner.temp }}/installed
