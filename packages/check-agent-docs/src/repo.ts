@@ -9,8 +9,9 @@ import { ANY_CODE_SPAN, type Finding, SKIP_CHARS } from './checker.ts';
 import { trackedFiles } from './change.ts';
 import { parseFrontmatter } from './frontmatter.ts';
 import type { Inventory, Layout, Skill, Tree } from './inventory.ts';
+import { headingText, inlineLinks } from './markdown.ts';
 import type { Level, RuleId } from './rules.ts';
-import { compareText, hasAny, splitLines, strip } from './text.ts';
+import { compareText, hasAny, rstripChars, splitLines, strip } from './text.ts';
 
 export interface Budgets {
     /** Bytes allowed for the always-loaded set, or null when no budget is set. */
@@ -35,9 +36,11 @@ const WHY_DATED = 'an agent reads every line of a doc as true now. A dated or ap
     + 'statement beside the newer one, and the session cannot tell which of them holds.';
 
 const FENCE = /^\s*(```+|~~~+)/;
-const HEADING = /^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
+/** The group is the rest of the line, and `headingText` takes the closing `#`s off it. */
+const HEADING = /^ {0,3}#{1,6}\s+(.+)$/;
 const CODE_SPAN = /`([^`\n]+)`/g;
-const MD_LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
+/** What ends the target of a link, for `inlineLinks`: the closing `)`, or whitespace, which makes it no link. */
+const LINK_TARGET_END = /[)\s]/;
 const SKILL_FOLDERS = new Set(['references', 'scripts', 'assets']);
 const POINTER = /[A-Za-z0-9_@.+~-]+(?:\/[A-Za-z0-9_@.+~-]+)*\/?/g;
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -180,11 +183,11 @@ export class RepoChecker {
             const from = queue.shift()!;
             const text = this.lines(from).join('\n');
             const pointers = new Set<string>();
-            for (const m of text.matchAll(MD_LINK)) {
-                pointers.add(m[1]!.split('#')[0]!);
+            for (const { target } of inlineLinks(text, LINK_TARGET_END)) {
+                pointers.add(target.split('#')[0]!);
             }
             for (const m of text.matchAll(POINTER)) {
-                const token = m[0].replace(/^@/, '').replace(/\.+$/, '');
+                const token = rstripChars(m[0].replace(/^@/, ''), '.');
                 if (token.includes('/') || token.endsWith('.md')) {
                     pointers.add(token);
                 }
@@ -343,8 +346,8 @@ export class RepoChecker {
                 return;
             }
             const cited = new Set<string>();
-            for (const m of line.replace(ANY_CODE_SPAN, '').matchAll(MD_LINK)) {
-                const target = m[1]!.split('#')[0]!;
+            for (const link of inlineLinks(line.replace(ANY_CODE_SPAN, ''), LINK_TARGET_END)) {
+                const target = link.target.split('#')[0]!;
                 if (target && !target.startsWith('/') && !URI_SCHEME.test(target) && !hasAny(target, SKIP_CHARS)) {
                     cited.add(target);
                 }
@@ -385,7 +388,7 @@ export class RepoChecker {
                 if (heading === null) {
                     return;
                 }
-                const title = heading[1]!;
+                const title = headingText(heading[1]!, text => text.trimEnd());
                 const dated = DATED.test(title);
                 if (dated || CHANGE_RECORD.test(title)) {
                     this.add('dated-section', 'warning', file.path, index + 1, title.replaceAll('`', ''),

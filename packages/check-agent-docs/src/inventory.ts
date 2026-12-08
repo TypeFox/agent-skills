@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { BUILD_DIRS, DOC_NAMES } from './checker.ts';
 import { excluder, git, gitIgnored } from './discovery.ts';
 import { parseFrontmatter } from './frontmatter.ts';
-import { compareText, splitLines } from './text.ts';
+import { compareText, rstripChars, splitLines } from './text.ts';
 
 /** Where a repository keeps its agent docs. Paths are relative to the root, with forward slashes. */
 export interface Layout {
@@ -87,29 +87,56 @@ function isDir(dir: string): boolean {
     }
 }
 
-/** The Markdown files of the project skills under root: `<skills dir>/<name>/…`. */
+/** The names in a directory, in a fixed order. None when it cannot be read. */
+function namesIn(dir: string): string[] {
+    try {
+        return fs.readdirSync(dir).sort(compareText);
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * The Markdown files of the project skills under root: `<skills dir>/<name>/…`.
+ *
+ * A link to a folder is followed, because a second tool's skill folder is a
+ * link to the first. A link that leads back to a folder above it would be
+ * walked without end, and two of them double the walk at every level. So
+ * inside one skill a folder is entered once, under the first name that leads
+ * to it. The skills are walked apart: a skill that is reached under two names
+ * is listed under both, and the inventory counts it once.
+ */
 function skillFiles(root: string, layout: Layout): string[] {
     const found: string[] = [];
-    const walk = (dir: string): void => {
-        let names: string[];
+    const walk = (dir: string, entered: Set<string>): void => {
+        let real: string;
         try {
-            names = fs.readdirSync(dir);
+            real = fs.realpathSync(dir);
         } catch {
             return;
         }
-        for (const name of names) {
+        if (entered.has(real)) {
+            return;
+        }
+        entered.add(real);
+        for (const name of namesIn(dir)) {
             const file = path.join(dir, name);
             if (isDir(file)) {
                 if (!BUILD_DIRS.has(name) && name !== '.git') {
-                    walk(file);
+                    walk(file, entered);
                 }
             } else if (classify(toPosix(path.relative(root, file)), layout) === 'skill') {
                 found.push(file);
             }
         }
     };
-    for (const dir of layout.skillsDirs) {
-        walk(path.join(root, dir));
+    for (const skills of layout.skillsDirs) {
+        const dir = path.join(root, skills);
+        for (const name of namesIn(dir)) {
+            if (isDir(path.join(dir, name)) && !BUILD_DIRS.has(name) && name !== '.git') {
+                walk(path.join(dir, name), new Set());
+            }
+        }
     }
     return found;
 }
@@ -247,7 +274,7 @@ function imports(text: string, from: string, tree: Tree): string[] {
             continue;
         }
         for (const m of line.replace(CODE_SPAN, '').matchAll(IMPORT)) {
-            const cited = m[1]!.replace(/[.,]+$/, '');
+            const cited = rstripChars(m[1]!, '.,');
             const target = path.posix.normalize(path.posix.join(path.posix.dirname(from), cited));
             if (!target.startsWith('../') && tree.size(target) !== null) {
                 found.push(target);

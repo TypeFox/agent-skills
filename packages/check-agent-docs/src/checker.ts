@@ -15,10 +15,11 @@ import * as path from 'node:path';
 import { closest, distance } from 'fastest-levenshtein';
 import { slug } from 'github-slugger';
 import { type Frontmatter, parseFrontmatter } from './frontmatter.ts';
+import { headingText, inlineLinks } from './markdown.ts';
 import type { Level, RuleId } from './rules.ts';
 import {
-    afterLastDot, B_END, B_START, compareText, hasAny, lstrip, lstripChars, rstrip, rstripChars,
-    splitLines, splitWhitespace, strip, stripChars, W, WS
+    afterLastDot, B_END, B_START, compareText, hasAny, lstripChars, rstrip, rstripChars, splitLines,
+    splitWhitespace, strip, W, WS
 } from './text.ts';
 
 export const SHELL_LANGS = new Set(['sh', 'bash', 'shell', 'zsh', 'console', 'terminal']);
@@ -54,12 +55,15 @@ const INTERPRETERS = new Set(['python', 'python3', 'node', 'bash', 'sh', 'ruby']
 const INLINE_CODE = /`([^`\n]+)`/g;
 /** A code span opened by any number of backticks, as in `` `x` ``. */
 export const ANY_CODE_SPAN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/g;
-const MD_LINK = new RegExp(`\\[[^\\]]*\\]\\(([^)${WS}]+)\\)`, 'g');
+/** What ends the target of a link, for `inlineLinks`: the closing `)`, or whitespace, which makes it no link. */
+const LINK_TARGET_END = new RegExp(`[)${WS}]`);
+/** The same for a link in a heading, whose target is dropped whatever it holds. */
+const CLOSING_PAREN = /\)/;
 const ADR_STATUSES = new Set(['proposed', 'accepted', 'superseded']);
 const ADR_REF = new RegExp(`${B_START}ADR-?(\\d{1,6})${B_END}`, 'giu');
 // A heading may sit in a block quote or a list item, and GitHub gives it an anchor there too.
-const HEADING = new RegExp(
-    `^ {0,3}(?:>[${WS}]*|(?:[-*+]|\\d{1,9}[.)])[${WS}]+)*#{1,6}[${WS}]+(.+?)[${WS}]*#*[${WS}]*$`);
+// The group is the rest of the line, and `headingText` takes the closing `#`s off it.
+const HEADING = new RegExp(`^ {0,3}(?:>[${WS}]*|(?:[-*+]|\\d{1,9}[.)])[${WS}]+)*#{1,6}[${WS}]+(.+)$`);
 const SETEXT_UNDERLINE = new RegExp(`^ {0,3}(=+|-+)[${WS}]*$`);
 const HTML_ID = /(?:id|name)="([^"]+)"/g;
 const FENCE = new RegExp(`^[${WS}]*(\`\`\`+|~~~+)[${WS}]*([${W}]*)`, 'u');
@@ -94,9 +98,6 @@ const GENERALIZATION = new RegExp(
 const SENTENCE_SPLIT = new RegExp(`(?<=[.;])[${WS}]+`);
 const CROSS_REPO = /^([A-Za-z0-9][A-Za-z0-9._-]*):([A-Za-z0-9._/#-]+)$/;
 
-const TRAILING_COMMENT = new RegExp(`[${WS}]+#.*$`);
-const KEY_VALUE = new RegExp(`^([A-Za-z0-9_-]+):[${WS}]*(.*)$`);
-const DASH_ITEM = new RegExp(`^[${WS}]*-[${WS}]+(.+)$`);
 const PROMPT_PREFIX = new RegExp(`^\\$[${WS}]+`);
 const COMMAND_SPLIT = /&&|\|\||;|\|/;
 const SPACE = new RegExp(`[${WS}]`);
@@ -157,7 +158,14 @@ export interface Skip {
  * count: the extra anchor can only silence a finding.
  */
 export function headingAnchors(text: string): string[] {
-    const plain = text.replaceAll('`', '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replaceAll('*', '');
+    const spans = text.replaceAll('`', '');
+    let unlinked = '';
+    let from = 0;
+    for (const link of inlineLinks(spans, CLOSING_PAREN, true)) {
+        unlinked += spans.slice(from, link.start) + link.text;
+        from = link.end;
+    }
+    const plain = (unlinked + spans.slice(from)).replaceAll('*', '');
     return [slug(strip(plain.replaceAll('_', ''))), slug(strip(plain))];
 }
 
@@ -184,7 +192,7 @@ export function collectAnchors(lines: readonly string[], frontmatterEnd: number)
         }
         const heading = HEADING.exec(line);
         if (heading) {
-            headingAnchors(heading[1]!).forEach(anchor => anchors.add(anchor));
+            headingAnchors(headingText(heading[1]!, rstrip)).forEach(anchor => anchors.add(anchor));
         } else if (SETEXT_UNDERLINE.test(line) && strip(previous)) {
             // This may also be a thematic break after a paragraph. The extra
             // anchor that misreading adds can only silence a finding.
@@ -205,6 +213,28 @@ function significantWords(phrase: string): string[] {
 /** A crude unifier for inflection (question/questions). A collision can only silence a finding. */
 function wordStem(word: string): string {
     return word.slice(0, 5);
+}
+
+/** For each word stem of a document, the first and the last line that holds it, counted from 0. */
+type StemLines = Map<string, [first: number, last: number]>;
+
+/**
+ * Read once per document, on its first prose pointer: a document that is
+ * read again for each pointer takes quadratic time when it holds many.
+ */
+function stemLines(lines: readonly string[]): StemLines {
+    const found: StemLines = new Map();
+    lines.forEach((line, index) => {
+        for (const word of line.toLowerCase().match(WORD) ?? []) {
+            const range = found.get(wordStem(word));
+            if (range === undefined) {
+                found.set(wordStem(word), [index, index]);
+            } else {
+                range[1] = index;
+            }
+        }
+    });
+    return found;
 }
 
 function isFile(file: string): boolean {
@@ -293,6 +323,16 @@ export function splitWorkspace(head: string, rest: readonly string[]): [string[]
         }
     }
     return [out, workspace];
+}
+
+/**
+ * True for a workspace value that points out of the repository: an absolute
+ * path, or one that climbs with `..`. It is not judged, as an absolute path
+ * in a code span is not: the manifest it names is no part of what the docs
+ * describe, and a message would print script names from it.
+ */
+function leavesRepository(workspace: string): boolean {
+    return path.isAbsolute(workspace) || workspace.split(/[\\/]/).includes('..');
 }
 
 function readLines(file: string): string[] {
@@ -558,6 +598,7 @@ export class Checker {
         const rootDoc = DOC_NAMES.has(path.basename(doc));
         const anchors = collectAnchors(lines, frontmatterEnd);
 
+        let stems: StemLines | null = null;
         let inFence = false;
         let fenceLang = '';
         let continued = false;
@@ -569,7 +610,7 @@ export class Checker {
             const runner: RunnerContext = { rel, lineno, docDir, ...context };
             // Prose pointers are judged everywhere, fenced code included: the
             // observed failure is a dead pointer inside a command comment.
-            this.checkProsePointers(line, rel, lineno, lines);
+            this.checkProsePointers(line, rel, lineno, () => (stems ??= stemLines(lines)));
             const fence = FENCE.exec(line);
             if (fence) {
                 inFence = !inFence;
@@ -597,8 +638,7 @@ export class Checker {
                 }
             }
             // A link inside a code span shows link syntax; it is not a link.
-            for (const m of line.replace(ANY_CODE_SPAN, '').matchAll(MD_LINK)) {
-                const target = m[1]!;
+            for (const { target } of inlineLinks(line.replace(ANY_CODE_SPAN, ''), LINK_TARGET_END)) {
                 if (target.startsWith('#')) {
                     this.checkAnchor(target, rel, lineno, anchors);
                 } else if (!target.startsWith('http') && !target.startsWith('mailto:') && !target.startsWith('/')
@@ -680,7 +720,7 @@ export class Checker {
      */
     private workspaceScripts(workspace: string, docDir: string): Scripts | null {
         const ws = rstripChars(workspace, './'); // pnpm's include-dependencies suffix (`ws...`)
-        if (!ws || hasAny(ws, SKIP_CHARS) || ws.startsWith('!')) {
+        if (!ws || hasAny(ws, SKIP_CHARS) || ws.startsWith('!') || leavesRepository(ws)) {
             return null;
         }
         for (const base of [this.root, docDir]) {
@@ -703,7 +743,7 @@ export class Checker {
      */
     private workspaceExists(workspace: string, docDir: string): boolean {
         const ws = rstripChars(workspace, './');
-        return [this.root, docDir].some(base => isFile(join(base, ws, 'package.json')))
+        return (!leavesRepository(ws) && [this.root, docDir].some(base => isFile(join(base, ws, 'package.json'))))
             || this.packageIndex().has(ws);
     }
 
@@ -816,17 +856,20 @@ export class Checker {
             'fix the anchor, add the missing section, or drop the link.', WHY_DEAD_POINTER);
     }
 
-    private checkProsePointers(line: string, rel: string, lineno: number, lines: readonly string[]): void {
+    private checkProsePointers(line: string, rel: string, lineno: number, stems: () => StemLines): void {
         for (const m of line.matchAll(PROSE_POINTER)) {
             const words = significantWords(m[1]!);
             if (!words.length) {
                 continue; // only form and position words: nothing checkable
             }
             const direction = m[2]!.toLowerCase();
-            const region = direction === 'below' ? lines.slice(lineno) : lines.slice(0, lineno - 1);
             this.checked++;
-            const stems = new Set((region.join('\n').toLowerCase().match(WORD) ?? []).map(wordStem));
-            if (words.some(w => stems.has(wordStem(w)))) {
+            // Below is any later line, above any earlier one; the pointer's own line is neither.
+            const mentioned = (word: string): boolean => {
+                const range = stems().get(wordStem(word));
+                return range !== undefined && (direction === 'below' ? range[1] > lineno - 1 : range[0] < lineno - 1);
+            };
+            if (words.some(mentioned)) {
                 continue;
             }
             this.add('prose-pointer', 'error', rel, lineno, m[0],

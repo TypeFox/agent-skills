@@ -193,6 +193,45 @@ suite('reading a change', needsGit, () => {
             }
         ]);
     });
+
+    test('a file that was touched and not changed is no change, and git\'s index stays as it is', () => {
+        // By default `git diff` stores the new file times in `.git/index` when it meets such a file.
+        const root = repo();
+        const past = new Date('2001-02-03T04:05:06Z');
+        for (const rel of ['src/router.ts', 'src/sessions.ts', 'package.json']) {
+            fs.utimesSync(path.join(root, rel), past, past);
+        }
+        edit(root, 'src/legacy/bridge.ts', 'bridge = 1', 'bridge = 2');
+        const index = fs.readFileSync(path.join(root, '.git', 'index'));
+        assert.deepEqual(readChange(root, 'HEAD').files.map(file => file.path), ['src/legacy/bridge.ts']);
+        assert.deepEqual(prompt(root), [['docs/ARCHITECTURE.md:7', 'src/legacy/bridge.ts', 'path']]);
+        assert.ok(fs.readFileSync(path.join(root, '.git', 'index')).equals(index), 'the run rewrote .git/index');
+    });
+
+    test('a file whose type changed has two patches, and the file after it keeps its own lines', () => {
+        const root = repo();
+        fs.rmSync(path.join(root, 'package.json'));
+        fs.symlinkSync('src/router.ts', path.join(root, 'package.json'));
+        edit(root, 'src/sessions.ts', 'MAX_SESSIONS = 8', 'MAX_SESSIONS = 16');
+        assert.deepEqual(readChange(root, 'HEAD').files.map(file => [file.path, file.added, file.removed]), [
+            ['package.json', ['src/router.ts'], ['{"dependencies": {"inversify": "^6.1.3"}}']],
+            ['src/sessions.ts', ['export const MAX_SESSIONS = 16;'], ['export const MAX_SESSIONS = 8;']]
+        ]);
+    });
+
+    test('a name that git writes in quotes, and a setting that changes how a patch names its file',
+        { skip: process.platform === 'win32' && 'these names are not valid on Windows' }, () => {
+            const root = repo();
+            const names = ['back\\slash.ts', 'bell\x07.ts', 'plain name.ts', 'tab\there.ts'];
+            for (const name of names) {
+                fs.writeFileSync(path.join(root, name), 'before\n');
+            }
+            commitAll(root, 'odd names');
+            gitIn(root, 'config', 'diff.mnemonicPrefix', 'true');
+            names.forEach((name, index) => fs.writeFileSync(path.join(root, name), `after ${index}\n`));
+            assert.deepEqual(readChange(root, 'HEAD').files.map(file => [file.path, file.added]),
+                names.map((name, index) => [name, [`after ${index}`]]));
+        });
 });
 
 suite('base revision', needsGit, () => {

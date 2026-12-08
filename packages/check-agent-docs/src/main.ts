@@ -82,8 +82,8 @@ function command(out: Io['stdout'], err: Io['stderr']): Command {
             previous))
         .version(packageVersion(), '--version', 'print the version')
         .helpOption('-h, --help', 'print this help')
-        .addHelpText('after', '\nExit status: 0 the docs hold, 1 at least one error, 2 usage error,\n'
-            + '3 a plan file is still tracked and nothing else fails.')
+        .addHelpText('after', '\nExit status: 0 the docs hold, 1 at least one error, 2 usage error or a file\n'
+            + 'that cannot be read, 3 a plan file is still tracked and nothing else fails.')
         .showHelpAfterError(`(${TOOL} --help lists the options)`)
         .exitOverride()
         .configureOutput({ writeOut: out, writeErr: err });
@@ -104,6 +104,11 @@ function stat(target: string): fs.Stats | null {
     } catch {
         return null;
     }
+}
+
+/** An error of the file system or the runtime, which carries a code, and not a fault of this program. */
+function isSystemError(error: unknown): error is NodeJS.ErrnoException {
+    return error instanceof Error && typeof (error as NodeJS.ErrnoException).code === 'string';
 }
 
 export function packageVersion(): string {
@@ -268,11 +273,24 @@ export function main(argv: readonly string[], io: Partial<Io> = {}): number {
     }
 
     const checker = new Checker(root);
-    for (const doc of docs) {
-        checker.checkFile(doc);
+    let repo: RepoResult | null;
+    try {
+        for (const doc of docs) {
+            checker.checkFile(doc);
+        }
+        repo = wholeRepository ? checkRepository(root, docs, layout, budgets, base, options.base ?? 'HEAD') : null;
+    } catch (error) {
+        if (!isSystemError(error)) {
+            throw error;
+        }
+        // A doc, or a manifest a doc is checked against, is there and cannot
+        // be read. That is no finding about the docs: nothing can be said
+        // about them, and a run that went on would pass without the file.
+        err(`error: ${error.message}\n`
+            + '  Nothing was judged. Fix: make the file readable for the user who runs the check; a file that is no '
+            + 'agent doc can be left out with --exclude.\n');
+        return 2;
     }
-    const repo = wholeRepository
-        ? checkRepository(root, docs, layout, budgets, base, options.base ?? 'HEAD') : null;
     const findings = [...checker.findings, ...(repo?.findings ?? [])];
 
     // A tracked plan is the expected state while a task runs, so it is kept

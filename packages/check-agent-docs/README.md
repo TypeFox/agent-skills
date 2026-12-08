@@ -43,7 +43,7 @@ Each finding has three parts: what is wrong, why it matters, and what to do inst
   Fix: correct the doc to a script that exists, or add the missing script to package.json.
 ```
 
-The matcher prefers a missed finding to a false one. It skips link syntax that a doc quotes in a code span. It skips tokens with placeholders (`<...>`, `{...}`, `$VAR`, `*`), URLs, absolute paths and paths under build-output directories (`dist/`, `build/`, `node_modules/` and similar). It skips a path whose first segment is not a directory of the repository, because `application/json` has the same shape. It skips an extension-less `./name` in prose that resolves nowhere, because that is how docs cite import specifiers; in command position `./name` is still judged. A bare filename without a slash (`Makefile`) is never checked.
+The matcher prefers a missed finding to a false one. It skips link syntax that a doc quotes in a code span. It skips tokens with placeholders (`<...>`, `{...}`, `$VAR`, `*`), URLs, absolute paths and paths under build-output directories (`dist/`, `build/`, `node_modules/` and similar). It does not judge a script against a workspace that is given as an absolute path or that climbs out with `..`. It skips a path whose first segment is not a directory of the repository, because `application/json` has the same shape. It skips an extension-less `./name` in prose that resolves nowhere, because that is how docs cite import specifiers; in command position `./name` is still judged. A bare filename without a slash (`Makefile`) is never checked.
 
 A clean run therefore shows that nothing cited is verifiably dead. It does not show that the docs are complete. The summary line counts the tokens that were seen and not judged, and `--verbose` lists each one with the reason.
 
@@ -114,6 +114,12 @@ Files under build-output directories are left out. So are files that git ignores
 
 If the filters remove every doc that was found, the run does not pass quietly: docs that were all gitignored are an error, and docs that were all excluded are a warning. A gate that discovers nothing would otherwise report success forever.
 
+## What the check touches
+
+The check only reads. It writes no file, makes no network request and runs nothing that a doc cites: a command is looked up in a manifest or on `PATH` and never started. The one program it starts is `git`, which it asks for the ignored and the tracked files and for the change against the base. These calls leave the repository as it is, `.git/index` included.
+
+What it reads lies in the repository, or beside a file named on the command line. Where a doc cites a path that leads out of the repository, the check tests at most whether the path exists: a link that climbs out with `..`, or a `repo:path` reference into a sibling checkout. A doc or a skill folder that is a link is read where the link leads.
+
 ## Options
 
 | Option | Effect |
@@ -131,7 +137,7 @@ If the filters remove every doc that was found, the run does not pass quietly: d
 | `--skills-dir DIR` | A folder of project skills. Repeatable. Default: `.claude/skills` and `.agents/skills`. |
 | `--version`, `-h`, `--help` | Print the version or the usage. |
 
-Exit status: `0` when the docs hold, `1` on at least one error, `2` on a usage error, `3` when a plan file is still tracked and nothing else fails. A CI job that fails on any status other than `0` therefore fails the pull request while the plan is tracked.
+Exit status: `0` when the docs hold, `1` on at least one error, `2` on a usage error or when a doc or a manifest cannot be read, `3` when a plan file is still tracked and nothing else fails. A CI job that fails on any status other than `0` therefore fails the pull request while the plan is tracked.
 
 ## Development
 
@@ -157,7 +163,7 @@ The checks are this package's own code. Where an established library does a part
 
 Each library is declared with a tilde range, which accepts its bugfix releases and nothing else. The lock file is not part of the published package, so `npx check-agent-docs@<version>` resolves these ranges anew: a fix in a library reaches such a run without a release of this package, and a library's new features or its next major do not. In a repository that installs the package, its own lock file fixes every version. None of the libraries has dependencies of its own, and a test fails when one comes in that does, so that a wider install is a decision. A library also has to support the Node version in `engines`: the CI job installs the packed tarball on that version and fails when one does not. `test/package.test.ts` fails when the sources import a library that `package.json` does not declare, or the reverse, and when a library is declared with another kind of range.
 
-Markdown is scanned line by line with the package's own patterns, not parsed. That reads fenced blocks, code spans, links and headings as they occur in agent docs; it misses a code span that wraps across two lines, a reference-style link and a link with a title, and after a fence line that has no partner inside a longer fence it reads the rest of the document as code.
+Markdown is scanned line by line with the package's own patterns, not parsed. That reads fenced blocks, code spans, links and headings as they occur in agent docs; it misses a code span that wraps across two lines, a reference-style link and a link with a title, and after a fence line that has no partner inside a longer fence it reads the rest of the document as code. Links and the text of a heading are read with a loop in `src/markdown.ts`: a pattern for them takes quadratic time on a line that opens the shape again and again, and a doc is input that anyone with a commit can write.
 
 A test builds a small repository in a temporary directory and asserts on the rule and level of a finding and the token it cites, not on the wording of its message. `test/rules.test.ts` holds one broken repository per rule, and pins the three parts of a message. The rules are listed in `src/rules.ts`.
 

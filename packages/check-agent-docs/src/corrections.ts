@@ -12,7 +12,8 @@
 import * as path from 'node:path';
 import type { Change } from './change.ts';
 import { KNOWN_EXTS } from './checker.ts';
-import { afterLastDot, compareText } from './text.ts';
+import { inlineLinks } from './markdown.ts';
+import { afterLastDot, compareText, rstripChars, stripChars } from './text.ts';
 
 /** The number of lines printed. More are found on a large change; a session does not read them. */
 export const CORRECTION_CAP = 8;
@@ -36,9 +37,12 @@ export interface CorrectionDoc {
 
 const FENCE = /^\s*(```+|~~~+)/;
 const CODE_SPAN = /`([^`\n]+)`/g;
-const MD_LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
+/** What ends the target of a link, for `inlineLinks`: the closing `)`, or whitespace, which makes it no link. */
+const LINK_TARGET_END = /[)\s]/;
 const IDENTIFIER = /[A-Za-z_$][A-Za-z0-9_$]*/g;
-const DOTTED = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g;
+// An identifier with the names that follow it after dots, if any. A dotted name is a match with a dot
+// in it: a pattern that asks for the dot fails on a long plain identifier once for each of its characters.
+const CHAIN = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g;
 const FILE_NAME = /^\.?[\w@-][\w.@-]*\.[A-Za-z0-9]{1,5}$/;
 const LOCK_FILES = new Set([
     'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb', 'Cargo.lock',
@@ -49,7 +53,7 @@ const WORD_CHAR = /[A-Za-z0-9_$]/;
 /** An identifier that cannot be an ordinary word: an inner capital, a digit, an underscore, `$` or a dot. */
 function compound(token: string): boolean {
     return token.length >= 4
-        && (/[a-z0-9][A-Z]|[A-Z]{2}[a-z]|[0-9]|[.$]/.test(token) || token.replace(/^_+|_+$/g, '').includes('_'));
+        && (/[a-z0-9][A-Z]|[A-Z]{2}[a-z]|[0-9]|[.$]/.test(token) || stripChars(token, '_').includes('_'));
 }
 
 interface Cited {
@@ -58,7 +62,7 @@ interface Cited {
 }
 
 function cleanPath(token: string): string | null {
-    let clean = token.split('#')[0]!.replace(/:\d+(?:-\d+)?$/, '').replace(/\/+$/, '');
+    let clean = rstripChars(token.split('#')[0]!.replace(/:\d+(?:-\d+)?$/, ''), '/');
     if (clean.startsWith('./')) {
         clean = clean.slice(2);
     }
@@ -71,8 +75,8 @@ function cleanPath(token: string): string | null {
 /** The paths and symbols one doc line cites. */
 function citedBy(line: string): Cited {
     const cited: Cited = { paths: new Set(), symbols: new Set() };
-    for (const m of line.matchAll(MD_LINK)) {
-        const target = cleanPath(m[1]!);
+    for (const link of inlineLinks(line, LINK_TARGET_END)) {
+        const target = cleanPath(link.target);
         if (target !== null && !/^[a-z][a-z0-9+.-]*:/i.test(target)) {
             cited.paths.add(target);
         }
@@ -93,8 +97,8 @@ function citedBy(line: string): Cited {
                 cited.symbols.add(span.replace(/\(\)$/, '')); // a literal: a version range, a port, a flag value
             }
         }
-        for (const dotted of prose.match(DOTTED) ?? []) {
-            if (compound(dotted) && !KNOWN_EXTS.has(afterLastDot(dotted))) {
+        for (const dotted of prose.match(CHAIN) ?? []) {
+            if (dotted.includes('.') && compound(dotted) && !KNOWN_EXTS.has(afterLastDot(dotted))) {
                 cited.symbols.add(dotted);
             }
         }

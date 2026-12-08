@@ -7,15 +7,23 @@ import picomatch from 'picomatch';
 import { BUILD_DIRS } from './checker.ts';
 import { compareText } from './text.ts';
 
-/** Run a git command under root. Null when git is missing or the call failed to start. */
+/**
+ * Run a git command under root. Null when git is missing or the call failed
+ * to start. That includes a runtime that starts no processes: under Node's
+ * permission model the call throws where it otherwise returns an error.
+ */
 export function git(root: string, args: readonly string[], stdin?: string): SpawnSyncReturns<string> | null {
-    const result = spawnSync('git', ['-C', root, ...args], {
-        input: stdin,
-        encoding: 'utf8',
-        timeout: 30_000,
-        maxBuffer: 256 * 1024 * 1024
-    });
-    return result.error ? null : result;
+    try {
+        const result = spawnSync('git', ['-C', root, ...args], {
+            input: stdin,
+            encoding: 'utf8',
+            timeout: 30_000,
+            maxBuffer: 256 * 1024 * 1024
+        });
+        return result.error ? null : result;
+    } catch {
+        return null;
+    }
 }
 
 function isFile(file: string): boolean {

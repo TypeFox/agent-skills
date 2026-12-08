@@ -602,6 +602,33 @@ suite('TestProsePointers', () => {
     });
 });
 
+suite('prose pointers in a long document', () => {
+    test('a pointer finds what the lines below and above it hold, its own line left out', () => {
+        const root = tmp();
+        const doc = write(root, 'AGENTS.md', [
+            'The canary runs first.',
+            'See the canary rules below.', // "canary" is above and on this line, not below
+            'See the rollback steps below.', // line 5
+            'See the staging setup above.', // "staging" is below and on this line, not above
+            'Rollback: revert the release.',
+            'Staging mirrors production.',
+            'See the rollback steps above.' // line 5
+        ].join('\n'));
+        assert.deepEqual(errors(runChecker(root, doc)).map(f => f.line), [2, 4]);
+    });
+
+    test('the document is read once, not once for each pointer', () => {
+        // Sixteen thousand pointers took half a minute when each of them read the document again.
+        const root = tmp();
+        const doc = write(root, 'AGENTS.md', `${'See the widget below.\n'.repeat(16_000)}The widget.\n`);
+        const start = performance.now();
+        const checker = runChecker(root, doc);
+        const seconds = (performance.now() - start) / 1000;
+        assert.equal(checker.findings.length, 0);
+        assert.ok(seconds < 5, `the check took ${seconds.toFixed(1)} s`);
+    });
+});
+
 suite('TestShellFences', () => {
     test('test_unknown_executable_is_warning_only', () => {
         const root = tmp();
@@ -793,6 +820,25 @@ suite('TestRunnerChecks', () => {
         assert.equal(checker.findings.length, 0);
         assert.equal(checker.skipped.length, 1);
         assert.ok(checker.skipped[0]!.token.includes('mystery'));
+    });
+
+    test('test_workspace_outside_the_repository_not_judged', () => {
+        // An absolute path, or one that climbs with `..`, names a manifest
+        // that is no part of what the docs describe. It is not read, and so
+        // no message prints a script name from it.
+        const dir = tmp();
+        const root = mkdir(dir, 'repo');
+        write(root, 'package.json', '{"scripts": {"build": "x"}}');
+        const other = path.dirname(write(dir, 'other/package.json', '{"name": "o", "scripts": {"deploy-eu": "x"}}'));
+        const doc = write(root, 'AGENTS.md', `Run \`npm run deploy -w ../other\` or \`pnpm -F ${other} run deploy\`.`);
+        const checker = runChecker(root, doc);
+        assert.equal(checker.findings.length, 0);
+        assert.deepEqual(checker.skipped.map(skip => skip.token), ['npm … ../other', `pnpm … ${other}`]);
+        // Yarn's value is a name, never a path: one that matches no package stays an error.
+        const yarn = write(root, 'YARN.md', 'Run `yarn workspace ../other run deploy`.');
+        const errs = errors(runChecker(root, yarn));
+        assert.deepEqual(cited(errs), ['yarn workspace ../other']);
+        assert.ok(!errs[0]!.problem.includes('deploy-eu'));
     });
 
     test('test_all_workspaces_flag_skipped', () => {

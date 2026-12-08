@@ -13,7 +13,7 @@ export const B_END = `(?![${W}])`;
 
 const LINE_BREAK = new RegExp('\\r\\n|[\\n\\r\\v\\f\\x1c\\x1d\\x1e\\x85\\u2028\\u2029]');
 const LEADING_WS = new RegExp(`^[${WS}]+`);
-const TRAILING_WS = new RegExp(`[${WS}]+$`);
+const WS_CHAR = new RegExp(`[${WS}]`);
 const WS_RUN = new RegExp(`[${WS}]+`);
 
 /** str.splitlines(): no trailing empty line, every Unicode line boundary counts. */
@@ -29,8 +29,16 @@ export function lstrip(text: string): string {
     return text.replace(LEADING_WS, '');
 }
 
+/**
+ * A loop and not the pattern `[ws]+$`: where a long run of whitespace lies
+ * inside a line, the pattern starts over at each character of the run.
+ */
 export function rstrip(text: string): string {
-    return text.replace(TRAILING_WS, '');
+    let end = text.length;
+    while (end > 0 && WS_CHAR.test(text[end - 1]!)) {
+        end--;
+    }
+    return text.slice(0, end);
 }
 
 export function strip(text: string): string {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { suite, test } from 'node:test';
 import { gitInit, hasGit, runMain, tmp, write } from './helpers.ts';
@@ -44,6 +45,28 @@ suite('TestMain', () => {
     test('test_nonexistent_file_argument_exits_two', () => {
         const root = tmp();
         assert.equal(runMain([path.join(root, 'nope.md')]).status, 2);
+    });
+
+    test('test_unreadable_doc_exits_two', {
+        // Windows has no such mode, and root reads the file whatever its mode is.
+        skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'the file cannot be made unreadable here'
+    }, () => {
+        // A doc that is there and cannot be read is no finding about the
+        // docs. The run stops with the name of the file and not with a trace.
+        const root = tmp();
+        write(root, 'AGENTS.md', 'Setup is in `docs/setup.md`.');
+        const doc = write(root, 'docs/setup.md', '[gone](missing.md)');
+        fs.chmodSync(doc, 0o000);
+        try {
+            for (const argv of [[root], [doc]]) {
+                const run = runMain(argv);
+                assert.equal(run.status, 2);
+                assert.equal(run.out, '');
+                assert.match(run.err, /^error: EACCES: .*setup\.md'\n {2}Nothing was judged\. Fix: /);
+            }
+        } finally {
+            fs.chmodSync(doc, 0o644);
+        }
     });
 
     test('test_verbose_lists_skipped_tokens', () => {

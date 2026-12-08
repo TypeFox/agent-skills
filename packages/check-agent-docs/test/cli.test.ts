@@ -1,8 +1,10 @@
 // The command line: its options, the help, and what a wrong call returns.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { suite, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { packageVersion } from '../src/main.ts';
 import { runMain, tmp, write } from './helpers.ts';
 
@@ -69,5 +71,17 @@ suite('command line', () => {
         const root = broken();
         assert.equal(runMain([], root).status, 1);
         assert.equal(runMain(['--exclude', '{fixtures,samples}/*'], root).status, 0);
+    });
+
+    test('where the runtime starts no process, git counts as missing', () => {
+        // Under Node's permission model the call that starts git throws; the
+        // run then goes on as it does on a machine without git.
+        const root = tmp();
+        write(root, 'AGENTS.md', '# Agents\n');
+        const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+        const run = spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', cli, root], { encoding: 'utf8' });
+        assert.equal(run.status, 0, run.stderr);
+        assert.match(run.stdout, /Result: OK/);
+        assert.equal(run.stderr, '');
     });
 });

@@ -498,6 +498,20 @@ suite('project skills', () => {
         assert.equal(inventory.skills.length, 1);
     });
 
+    test('a link that leads back into the skill is entered once, and the walk ends', () => {
+        // Two such links double the walk at every level, so four of them never let it end.
+        const root = repo(`${skill('deploy')}\nRead [targets](references/targets.md).\n`);
+        write(root, '.claude/skills/deploy/references/targets.md', 'The targets.\n');
+        for (const dir of ['.claude/skills/deploy', '.claude/skills/deploy/references']) {
+            fs.symlinkSync('.', path.join(root, dir, 'here'));
+            fs.symlinkSync('..', path.join(root, dir, 'up'));
+        }
+        const { all, inventory } = inspect(root);
+        assert.deepEqual(rules(all), []);
+        assert.deepEqual(inventory.skills.map(each => each.files),
+            [['.claude/skills/deploy/SKILL.md', '.claude/skills/deploy/references/targets.md']]);
+    });
+
     test('skills are found where --skills-dir says', () => {
         const root = tmp();
         write(root, 'AGENTS.md', 'Run the tests.\n');
