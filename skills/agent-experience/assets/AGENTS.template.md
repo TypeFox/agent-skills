@@ -61,7 +61,8 @@ EXAMPLE lines: -->
 below do not restrain it. -->
 - A change to user-facing behaviour updates the matching page under `(user-docs path)/` in the same change.
 <!-- FIXED: the three doc rules, in every setup. A rule the user has set for this
-repository replaces the default it changes. -->
+repository replaces the default it changes. Where this file gets no Pointers section,
+the first rule ends at "in the same change.": its last clause refers to the lines there. -->
 - Keep this file and the docs it points to true: when a change makes a statement false, correct it in the same change; add the entry a pointer below asks for.
 - Improve what they already say without asking. Anything substantially new (a document, a section, a rule, a skill) needs the user's yes: propose it with options and a recommendation, under "Agent-docs feedback" in the PR description if nobody is there to ask. No addition is expected from a task.
 - If a statement here disagrees with the code and the task asks to change neither, change neither: new code follows the surrounding code; report the mismatch. A command or path that fails is corrected.

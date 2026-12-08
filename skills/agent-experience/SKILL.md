@@ -28,6 +28,7 @@ AX is how well a coding agent can find its way in a repository, check its own wo
 - **Residue**: what a session of this skill leaves in the repository. In every setup it includes the three **doc rules**, whose fixed wording is in `assets/AGENTS.template.md`.
 - **Doc check**: the `check-agent-docs` package. `references/sensors.md` (The doc check) says which copy a session runs.
 - **Guide** and **sensor**: a guide steers before the agent acts, a sensor verifies after. Each is computational (deterministic, on every change) or inferential (run by a model, at gates or on a schedule). `references/catalog.md` lists them.
+- **Tools in play**: the agent tools named in the request or traced in the repository, and the one this session runs in. `references/root-file.md` (Projections) says how each gets the root file.
 - **Affordances**: what the codebase makes cheap to sense and to constrain: a typed language, a constraining framework, fast build and test tooling, module boundaries expressible as import rules.
 
 Write "AX" and "agent-ready" in what you produce, never "harness", which also names agent runtimes.
@@ -55,7 +56,7 @@ Say which mode you chose, why, and what you will deliver before you start; Consu
 
 ## Retrofit
 
-0. **Scope.** State the mode, the deliverables and every agent tool in play, named in the request or traced in the repository: Phase 5 projects the root file to each. Establish where agent docs live (`docs/` when it is free; where it is the user manual or a site source, the user decides), who reviews changes, and whether work here spans sessions. *Done when* the user knows all of this.
+0. **Scope.** State the mode, the deliverables and the tools in play: Phase 5 projects the root file to each. Establish where agent docs live (`docs/` when it is free; where it is the user manual or a site source, the user decides), who reviews changes, and whether work here spans sessions. *Done when* the user knows all of this.
 1. **Inventory.** Read `references/setup.md`. Inventory what exists, run both cross-checks, and measure the agent docs with the doc check's `--report`. *Done when* the findings, the gaps and the volume baseline exist.
 2. **Verify by execution.** Run every documented command in fresh-checkout order, with output and exit codes captured and timings labelled warm or fresh; run the doc check. *Done when* a verified command block and the list of discrepancies exist.
 3. **Distill and draft.** Read `references/writing.md` and `references/root-file.md`, and `references/documents.md` where documents exist or the audit suggests one. Give each candidate statement the first rung that holds it, and list removal candidates beside what remains. Draft the root file from `assets/AGENTS.template.md`. *Done when* every unknown is a `(to be confirmed)` marker and no guess is unmarked.
@@ -101,7 +102,7 @@ Read `references/improve.md` and `references/writing.md`, and `references/docume
 6. Report the findings before the first edit, mechanical fixes apart from judgment calls.
 7. Edit item by item. Lines you have no reason to touch stay byte-identical; never rewrite a file whole.
 8. Install the doc rules and the doc check where they are absent; leave a rule the user has set.
-9. Hand over as Retrofit's Phase 6 does. "Nothing to do" is a correct result.
+9. Read Phase 6 in `references/setup.md` and close by it: the final verification run, the claim check, the hand-over. "Nothing to do" is a correct result.
 
 ## Consult
 

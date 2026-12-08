@@ -100,7 +100,7 @@ What cannot be traced is fixed, marked or cut.
 
 1. what was left in the repository: files, checks, rules, each with its size or its command
 2. what was removed or corrected, each with its evidence
-3. the volume table, before and after
+3. the volume table, before and after: `--report`'s rows as printed, the second run made on the delivered state, since a total retold in prose drops the kinds and compares unlike sets
 4. proposals the user has not answered, and open questions, most important first
 5. further work, offered as a question that names it, with the catalog's order (`catalog.md`) and the gate regime you assume
 
