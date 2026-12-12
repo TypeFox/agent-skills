@@ -26,7 +26,7 @@ The six outcomes are listed in `SKILL.md` (Improve). A cut needs one of the grou
 - **Duplicates**: establish which value is true against the code, keep it in one owner, and turn the other mentions into pointers or drop them.
 - **Items on the exclusion list** (`writing.md`, What never earns a line) go as one batch, with the list item as the ground.
 - **Narration of past changes** (dated amendments, build logs, progress notes, completed plans) is task state: the lasting fact moves to its owner in the present tense, the rest is deleted, and git keeps it.
-- **A rule that mandates a kind from `documents.md` (Recognised when auditing)**, such as a dated amendment for each design change, is one item with the content it produced, and one judgment call. It is no rule the user has set until the user says so.
+- **A rule that mandates a kind from `documents.md` (Recognised when auditing)**, such as a dated amendment for each design change, is one judgment call with the content it produced, and no rule the user has set until the user says so.
 - **A label nobody can vouch for** ("verified" with a date) is removed, or replaced after a check with evidence.
 - **A prose rule that the surrounding code breaks** moves up the ladder or is reported as a mismatch; restating it more forcefully changes nothing.
 - **A project skill**: consolidate is a merge, delete a retirement, on the exits of its row in `documents.md` (The kinds). A dead reference inside a skill is corrected.
@@ -34,7 +34,7 @@ The six outcomes are listed in `SKILL.md` (Improve). A cut needs one of the grou
 
 ## Report, edit, commit
 
-In the report, the mechanical fixes are dead commands, paths and links, proven by execution; each judgment call comes with its evidence and your recommendation. The edits then go item by item, because a rewrite loses statements nobody decided to drop and hides the cuts from review. Before a document is deleted or moved, search the whole tree for its path and repoint what cites it: the doc check reports no citation that stands in a code comment.
+In the report, the mechanical fixes are dead commands, paths and links, proven by execution; each judgment call comes with its evidence and your recommendation. The edits then go item by item, because a rewrite loses statements nobody decided to drop and hides the cuts from review. Before a document is deleted or moved, search the whole tree for its path and repoint what cites it: the doc check reads no code.
 
 Commit one concern at a time, the subject naming the pass and the body listing each cut with its evidence. When the user rejects a deletion, add the reason to the line, so that the next pass does not propose it again.
 
