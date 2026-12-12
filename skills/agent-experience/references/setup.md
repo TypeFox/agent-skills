@@ -75,7 +75,7 @@ What every setup gets:
 - the three doc rules in the root file's definition of done, in the template's fixed wording, or the rule the user set in their place
 - the doc check in the verification command and in CI, with the budgets the user accepted
 
-Only where agent docs exist beyond the root file: the pointer lines with their contracts, the handling intro in each document, and the template's shared handling lines. Only where work spans sessions: the plan line and the plan store's `.gitignore` entry. A document kind the user declined goes into the "Not kept here" line.
+Only where agent docs exist beyond the root file: the pointer lines with their contracts, the handling intro in each document, and the template's shared handling lines. Only where work spans sessions: the plan line, the plan store's `.gitignore` entry, and an exclude for it in each tool that walks the tree without reading `.gitignore` (a Markdown linter, a formatter). A document kind the user declined goes into the "Not kept here" line.
 
 Delete the template's comments. Change no application code: wiring a check touches configuration, the task runner and CI.
 
@@ -87,7 +87,7 @@ When you changed a manifest, run the frozen or fresh install again after the las
 
 **The claim check** covers every doc this session wrote or changed, every comment and message it wrote into code or configuration, and the drafted hand-over. Re-read each as a sceptical reviewer, after your last change, and trace every factual claim to captured output, a file you read or the user's words.
 
-- A generalisation ("every module has a test file") is verified exhaustively or weakened. The doc check flags claims quantified over a directory.
+- A generalisation ("every module has a test file") is verified exhaustively or weakened. The doc check flags a claim quantified over a directory whether it was verified or not; its message says how to restate it.
 - A command appears exactly as it was proven in the delivered copy.
 - A reference inside a document ("see X below") has its target.
 - A claim about tooling this session installed is what the proof above tested.

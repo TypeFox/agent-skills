@@ -57,6 +57,7 @@ In CI the doc check runs on every change, with no path filter: a change to code 
 The arguments a setup decides:
 
 - `--budget-always-loaded <bytes>` and `--budget-all <bytes>`. The budgets are the user's. Propose the measured size plus headroom for the changes you expect, and show both values in the residue proposal. Without the arguments the sizes are printed and nothing fails. An agent never raises a budget on its own: it asks, or it proposes the new value in the pull request with its reason. Cutting or moving text to get under a budget is no fix (`writing.md`, When a statement leaves).
+- `--strict` (Reading its output): the user's decision like the budgets, and shown with them. The README marks which findings are warnings.
 - `--base <rev>`: the revision a change is measured from. The default, `HEAD`, covers uncommitted work. Where branches are reviewed, name the default branch (`--base origin/main`), and have CI fetch it: a shallow clone holds one commit.
 - `--docs-dir <dir>`: the agent-docs path, where it is not `docs/`. Where `docs/` is the user manual, name the path the user chose; until there is one, keep the manual out with `--exclude 'docs/*'`, so that it is not counted as agent docs.
 - `--skills-dir` and `--plans-dir` where those folders differ from the defaults; `--exclude <glob>` for fixtures that are broken on purpose; `--require-docs` in CI, so that deleting the docs does not turn the gate green.
