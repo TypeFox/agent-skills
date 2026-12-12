@@ -546,6 +546,61 @@ suite('TestGeneralizations', () => {
         assert.equal(runChecker(root, doc).findings.length, 0);
     });
 
+    // A modal makes the sentence a rule, whichever claim verb follows it.
+    for (const modal of ['must', 'must not', 'should', 'shall', 'may', 'can', 'cannot', 'need to', 'needs to',
+        'has to', 'have to', 'ought to', 'is to', 'are to', 'shouldn\'t']) {
+        test(`test_rule_with_modal_and_claim_verb_is_not_a_claim: ${modal}`, () => {
+            const root = tmp();
+            mkdir(root, 'packages');
+            const doc = write(root, 'AGENTS.md', `Every package under \`packages/\` ${modal} have its own README.\n`);
+            assert.equal(runChecker(root, doc).findings.length, 0);
+        });
+    }
+
+    test('test_modal_after_the_claim_verb_does_not_make_a_rule', () => {
+        const root = tmp();
+        mkdir(root, 'packages');
+        const doc = write(root, 'AGENTS.md', 'Every package under `packages/` has a README that must stay short.\n');
+        assert.equal(warnings(runChecker(root, doc)).length, 1);
+    });
+
+    // The directory belongs to the claim only when it stands in the clause the quantifier opens.
+    for (const [name, sentence] of [
+        ['a comma and a conjunction', 'Every release has a tag, and the packages are in `packages/`.'],
+        ['a colon', 'Every release has a tag: the script under `packages/` sets it.'],
+        ['a spaced dash', 'Every release has a tag - the script under `packages/` sets it.'],
+        ['an em dash', 'Every release has a tag — the script under `packages/` sets it.']
+    ] as const) {
+        test(`test_directory_after_the_quantified_clause_not_judged: ${name}`, () => {
+            const root = tmp();
+            mkdir(root, 'packages');
+            const doc = write(root, 'AGENTS.md', `${sentence}\n`);
+            assert.equal(runChecker(root, doc).findings.length, 0);
+        });
+    }
+
+    test('test_directory_in_the_quantified_clause_is_judged_whatever_follows', () => {
+        const root = tmp();
+        mkdir(root, 'packages');
+        mkdir(root, 'scripts');
+        const doc = write(root, 'AGENTS.md',
+            'Every package has a README in `packages/`, and the release runs from `scripts/`.\n');
+        const found = warnings(runChecker(root, doc));
+        assert.equal(found.length, 1);
+        assert.match(found[0]!.problem, /the contents of `packages\/`/);
+    });
+
+    test('test_fix_names_only_exits_that_end_the_finding', () => {
+        // The sentence is reported again on every run, so "keep it" is no way out.
+        const root = tmp();
+        mkdir(root, 'src');
+        const doc = write(root, 'AGENTS.md', 'Every module in `src/` has a matching fixture.\n');
+        const fix = warnings(runChecker(root, doc))[0]!.fix;
+        assert.doesNotMatch(fix, /\bkeep\b/);
+        assert.match(fix, /state it as a rule/);
+        assert.match(fix, /drop the quantifier/);
+    });
+
     test('test_directory_before_the_quantifier_not_judged', () => {
         // A convention describing the directory, not a claim about its
         // contents: the quantifier scopes over "user-facing change".
@@ -924,6 +979,9 @@ suite('TestRunnerChecks', () => {
         const checker = runChecker(root, doc);
         assert.equal(errors(checker).length, 0);
         assert.deepEqual(cited(warnings(checker)), ['yarn workspace pkg no-such-cmd-abcxyz']);
+        // The warning fails the run under --strict: the fix says what ends it there, not "ignore".
+        assert.doesNotMatch(warnings(checker)[0]!.fix, /\bignore\b/i);
+        assert.match(warnings(checker)[0]!.fix, /--strict/);
     });
 
     test('test_yarn_workspace_bare_binary_not_judged', () => {

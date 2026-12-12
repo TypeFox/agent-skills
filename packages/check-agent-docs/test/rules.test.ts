@@ -121,6 +121,10 @@ suite('rules', () => {
             for (const finding of found) {
                 assert.match(renderFinding(finding), THREE_PARTS);
                 assert.equal(renderFinding(finding).split('\n').length, 3);
+                // A warning fails the run under --strict, so its fix offers no way out that leaves it standing.
+                if (finding.level === 'warning') {
+                    assert.doesNotMatch(finding.fix, /\bignore\b|\bkeep the sentence\b/i);
+                }
             }
 
             // Through the command: the report names the rule, and the run does not pass.

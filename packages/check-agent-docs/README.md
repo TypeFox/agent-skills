@@ -18,7 +18,7 @@ npx --no-install check-agent-docs AGENTS.md docs/ARCHITECTURE.md   # check what 
 In a repository without a `package.json`, call an exact version in the verification command and the CI job, so that every session and every CI run uses the same checks:
 
 ```sh
-npx check-agent-docs@0.1.2
+npx check-agent-docs@0.1.3
 ```
 
 ## What a doc cites
@@ -31,9 +31,9 @@ Each finding is an error unless the list says otherwise. A warning fails the run
 - **Markdown links** [`link`]. A relative link target exists.
 - **Anchors** [`anchor`]. `[text](#section)` matches a heading or an explicit id in the same file.
 - **Prose pointers** [`prose-pointer`]. "See the open questions below" points at content that exists in that direction. It is flagged only when none of the pointer's significant words occurs there.
-- **Universal claims about a directory** [`universal-claim`] (warning). "One test file per `src/` module" cannot be decided by a machine. The shape is reported (a quantifier, a claim verb and a cited directory), and the verdict stays with the author.
+- **Universal claims about a directory** [`universal-claim`] (warning). "One test file per `src/` module" cannot be decided by a machine. The shape is reported: a quantifier, a claim verb, and a directory cited in the clause that the quantifier opens. A sentence with a modal before the claim verb ("every package under `packages/` must have a README") is a rule and is not reported. A claim that holds today is reported all the same, because nothing checks it again when an entry is added: it is restated as a rule, or without the quantifier as what was verified.
 - **ADR lifecycle** [`adr-lifecycle`, `adr-reference`]. In the frontmatter of a file in an `adr/` folder, `status: superseded` and `superseded-by` appear together, and the target exists. A status other than `proposed`, `accepted` or `superseded` is a warning. An instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `AGENTS.override.md`) cites ADRs that exist in `docs/adr/` and are not superseded; a proposed one is a warning.
-- **Executables in shell blocks** [`executable`] (warning). The first word of a command in a fenced shell block is on `PATH`. The environment that runs the check may differ from the one the docs describe.
+- **Executables in shell blocks** [`executable`] (warning). The first word of a command in a fenced shell block is on `PATH`. The environment that runs the check may differ from the one the docs describe, so `--strict` belongs where the documented tools are installed.
 
 Each finding has three parts: what is wrong, why it matters, and what to do instead.
 
@@ -52,7 +52,7 @@ A clean run therefore shows that nothing cited is verifiably dead. It does not s
 These checks run when the argument is a repository, not when single files are named.
 
 - **Budgets** [`budget`]. Two sizes are counted in bytes. The *always-loaded set* is what every session reads before its task: the instruction files at the root, the files they import with `@path`, the rules under `.claude/rules/` that are not scoped to paths, and the descriptions of the project skills. *All agent docs* adds the instruction files in subdirectories, the scoped rules, every Markdown file under the agent-docs path, and the files of the skills. Each size fails against its own argument, `--budget-always-loaded` and `--budget-all`. Without the arguments the sizes are printed and nothing fails. Bytes are counted because line counts depend on wrapping, and sets because a limit per file moves text into the next file.
-- **Reachability** [`unreachable-doc`]. Every Markdown file under the agent-docs path is reached by pointers that start at an instruction file or a project skill. A pointer is a link, or a path anywhere in the text that resolves; a reached document passes its own pointers on. A pointer to a folder reaches the files under it. Findings are grouped by folder.
+- **Reachability** [`unreachable-doc`]. Every Markdown file under the agent-docs path is reached by pointers that start at an instruction file or a project skill. A pointer is a link, or a path anywhere in the text that resolves; a reached document passes its own pointers on. A pointer to a folder reaches the files under it; `./` and `../` on their own name nothing and reach nothing. Findings are grouped by folder.
 - **Plan files** [`tracked-plan`]. No file under the plan store (`.plan/`) is tracked by git. A plan is the state of one task: it is committed on a feature branch at most, and deleted by the branch's last commit. This finding has an exit status of its own, `3`, which the run returns only when nothing else fails. While the task runs, a session therefore still sees every other result.
 - **Duplicate instruction files** [`duplicate-instructions`]. No instruction file holds the body of another. A second tool's file is a projection of the first: an import, a link or a one-line pointer. The test is conservative: at least five lines of content, and four fifths of the smaller file's lines found in the larger one.
 - **Project skills** [`skill-frontmatter`, `skill-reference`, `duplicate-skill`]. A skill is a folder with a `SKILL.md` under `.claude/skills/` or `.agents/skills/`. Its frontmatter has a `name` equal to the folder's name and a `description` of at most 1,024 characters. A link in its Markdown files resolves, and so does a path in a code span that starts with `references/`, `scripts/` or `assets/`, the folders the skill specification names, where the skill has that folder. No skill holds the body of another; a second tool's folder is a link to the first.
@@ -99,7 +99,7 @@ NOT DELIVERABLE [universal-claim] docs/ARCHITECTURE.md:73 — `One line per` —
 Result: NOT DELIVERABLE — 2 hard failure(s). Run without --report for the fix of each.
 ```
 
-The table has a line for each folder of the agent-docs path, and two for the project skills when there are any: their number with the bytes of their descriptions, and their files. A hard failure is every error, and every universal claim: it is a warning elsewhere, but until it is enumerated or reworded, nobody has checked it.
+The table has a line for each folder of the agent-docs path, and two for the project skills when there are any: their number with the bytes of their descriptions, and their files. A hard failure is every error, and every universal claim: it is a warning elsewhere, but until it is reworded, it says more than anybody has checked.
 
 ## Which files are checked
 

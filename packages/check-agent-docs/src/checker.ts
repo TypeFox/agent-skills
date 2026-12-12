@@ -88,13 +88,22 @@ const POINTER_STOPWORDS = new Set([
 // A universal claim about a directory's contents ("every module under `src/`
 // has a test") reads as observed fact, is almost never enumerated, and nothing
 // downstream checks it again. The predicate is not decidable here, so the shape
-// is flagged: quantifier + claim verb + a cited directory. Rules are not
-// matched: "every new module must have a test" states an invariant to enforce,
-// which is why modals are absent from the verb list.
+// is flagged: quantifier + claim verb + a directory cited in the clause the
+// quantifier opens. Rules are not matched: "every new module must have a test"
+// states an invariant to enforce. A modal before the claim verb makes the
+// sentence a rule, and so does a claim verb that is itself one ("has to", "is to").
 const GENERALIZATION = new RegExp(
     `${B_START}(?:every|each|all)${B_END}[^.;]{0,40}?`
     + `${B_START}(?:is|are|has|have|contains?|includes?|exports?|lives?|gets?|uses?)${B_END}`
     + `|${B_START}one${B_END}[^.;]{0,40}?${B_START}per${B_END}`, 'iu');
+const MODAL = new RegExp(
+    `${B_START}(?:(?:must|should|shall|may|can|cannot)(?:n['’]t)?|needs?[${WS}]+to|ought[${WS}]+to)${B_END}`, 'iu');
+const MODAL_TAIL = new RegExp(`^[${WS}]+to${B_END}`, 'iu');
+// Where the quantified clause ends and another begins: a comma before a
+// conjunction, a colon, or a dash. A directory cited beyond it belongs to
+// the other clause ("every release has a tag, and the packages are in `packages/`").
+const CLAUSE_END = new RegExp(
+    `,[${WS}]+(?:and|but|or|so|yet|while|whereas)${B_END}|:(?=[${WS}]|$)|[${WS}][-–][${WS}]|—`, 'iu');
 const SENTENCE_SPLIT = new RegExp(`(?<=[.;])[${WS}]+`);
 const CROSS_REPO = /^([A-Za-z0-9][A-Za-z0-9._-]*):([A-Za-z0-9._/#-]+)$/;
 
@@ -115,7 +124,11 @@ const WHY_DOC_GRAPH = 'the frontmatter graph is the agents\' task and decision m
     + 'makes future sessions trust decisions that no longer hold or wait on work that doesn\'t exist.';
 const WHY_DEAD_POINTER = 'a pointer to content that does not exist teaches agents the doc cannot be trusted — every '
     + 'future session burns context searching for it or, worse, invents it.';
-const WHY_UNVERIFIED_CLAIM = 'a universal claim reads as observed fact, and agents that have just read a doc are '
+// A warning fails the run under --strict, so a fix never says "ignore": it
+// names what ends the finding there, and it keeps a true command in the doc.
+const WHERE_A_TOOL_IS_MISSING = 'where this warning fails the run (--strict), install what is missing here, or '
+    + 'report that the check cannot pass in this environment.';
+const WHY_UNVERIFIED_CLAIM ='a universal claim reads as observed fact, and agents that have just read a doc are '
     + 'measurably less likely to verify by running things — so one counter-example in the directory becomes ground '
     + 'truth every future session inherits.';
 
@@ -898,20 +911,31 @@ export class Checker {
             if (!m) {
                 continue;
             }
-            // The quantifier scopes over what follows it. A directory named
-            // before it is the subject being described ("`changes/` — one
-            // fragment per user-facing change"), so only later citations count.
-            const dirs = this.citedDirs(sentence.slice(m.index), docDir);
+            const rest = sentence.slice(m.index + m[0].length);
+            if (MODAL.test(m[0]) || MODAL_TAIL.test(rest)) {
+                continue;
+            }
+            // The quantifier scopes over what follows it, up to the end of its
+            // clause. A directory named before it is the subject being described
+            // ("`changes/` — one fragment per user-facing change"), so only the
+            // citations in that clause count.
+            const end = CLAUSE_END.exec(rest);
+            const dirs = this.citedDirs(m[0] + (end ? rest.slice(0, end.index) : rest), docDir);
             if (!dirs.length) {
                 continue;
             }
             this.checked++;
+            // The sentence is reported on every run for as long as it stands,
+            // so the fix names only what ends the finding: keeping a claim
+            // that was verified once is not among it.
             this.add('universal-claim', 'warning', rel, lineno, strip(m[0]).replaceAll('`', ''),
                 `this generalizes over the contents of \`${dirs[0]}\` — a claim nothing here can decide, and the `
                 + 'one self-review reliably waves through because it just wrote it.',
-                `enumerate \`${dirs[0]}\` this session and keep the sentence only if it holds for every entry; `
-                + 'otherwise drop the quantifier and name what you actually verified, or restate it as a rule the '
-                + 'repo enforces.', WHY_UNVERIFIED_CLAIM);
+                `enumerate \`${dirs[0]}\` this session, then reword. If every entry has to satisfy the sentence, `
+                + 'state it as a rule ("every … must …") and name the check that enforces it, where there is one; '
+                + 'if it is what you observed, drop the quantifier and name what you verified. A sentence that holds '
+                + 'today is reported all the same: nothing checks it again when an entry is added.',
+                WHY_UNVERIFIED_CLAIM);
         }
     }
 
@@ -1024,8 +1048,8 @@ export class Checker {
                 if (which(head) === null) {
                     this.add('executable', 'warning', rel, lineno, head, 'this executable is not on PATH here.',
                         'if the tool is a real prerequisite, document how to install it (or add it to the '
-                        + 'bootstrap command); if the command is stale, remove it. Ignore if this environment '
-                        + 'legitimately lacks the tool.');
+                        + 'bootstrap command); if the command is stale, remove it. If only this environment lacks '
+                        + `the tool, the doc is right and stays as it is: ${WHERE_A_TOOL_IS_MISSING}`);
                 }
             }
         }
@@ -1089,8 +1113,9 @@ export class Checker {
                             `workspace "${workspace}"'s package.json has no script "${script}"`
                             + `${suggest(script, Object.keys(npm))}, and no binary of that name is findable `
                             + '(node_modules/.bin, PATH).',
-                            'if this names a script, correct it; if it names a binary this environment merely '
-                            + 'lacks, ignore — or use the explicit `run` form, which is judged strictly.');
+                            'if this names a script, correct it, or use the explicit `run` form, which is judged '
+                            + 'strictly. If it names a binary that only this environment lacks, the doc is right '
+                            + `and stays as it is: ${WHERE_A_TOOL_IS_MISSING}`);
                     }
                 } else {
                     const where = workspace ? `workspace "${workspace}"'s package.json` : 'package.json';

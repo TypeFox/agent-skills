@@ -252,6 +252,33 @@ suite('reachability', () => {
         assert.deepEqual(unreached(root), ['docs/guide.md']);
     });
 
+    test('`./` in a code span or as a link target names nothing and does not reach the siblings', () => {
+        const root = tmp();
+        write(root, 'AGENTS.md', 'Read `docs/guide.md` before UI work.\n');
+        write(root, 'docs/guide.md', 'Same-folder imports are relative with `./`; see [this folder](./).\n');
+        write(root, 'docs/orphan.md', '# Orphan\n');
+        assert.deepEqual(unreached(root), ['docs/orphan.md']);
+    });
+
+    test('`../` in a document one level down does not reach the parent folder', () => {
+        const root = tmp();
+        write(root, 'AGENTS.md', 'Read `docs/sub/guide.md` before UI work.\n');
+        write(root, 'docs/sub/guide.md', 'Imports from the parent start with `../`, or with ../../ from below.\n');
+        write(root, 'docs/orphan.md', '# Orphan\n');
+        assert.deepEqual(unreached(root), ['docs/orphan.md']);
+    });
+
+    test('a path that starts with `./` or `../` still reaches what it names', () => {
+        const root = tmp();
+        write(root, 'AGENTS.md', 'Read `docs/sub/guide.md` before UI work.\n');
+        write(root, 'docs/sub/guide.md', 'See `./sibling.md`, `../up.md` and the records in `../adr/`.\n');
+        write(root, 'docs/sub/sibling.md', '# Sibling\n');
+        write(root, 'docs/up.md', '# Up\n');
+        write(root, 'docs/adr/0001-queue.md', '# Queue\n');
+        write(root, 'docs/orphan.md', '# Orphan\n');
+        assert.deepEqual(unreached(root), ['docs/orphan.md']);
+    });
+
     test('a nested instruction file and a project skill reach as the root file does', () => {
         const root = tmp();
         write(root, 'AGENTS.md', 'Run the tests.\n');

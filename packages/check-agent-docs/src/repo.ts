@@ -43,6 +43,8 @@ const CODE_SPAN = /`([^`\n]+)`/g;
 const LINK_TARGET_END = /[)\s]/;
 const SKILL_FOLDERS = new Set(['references', 'scripts', 'assets']);
 const POINTER = /[A-Za-z0-9_@.+~-]+(?:\/[A-Za-z0-9_@.+~-]+)*\/?/g;
+/** A token of dots and slashes alone, such as `./` and `../`. */
+const NAMELESS = /^[./]+$/;
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|'
     + 'sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -193,7 +195,9 @@ export class RepoChecker {
                 }
             }
             for (const pointer of pointers) {
-                if (!pointer || pointer.startsWith('/') || URI_SCHEME.test(pointer)) {
+                // A pointer names something. `./` and `../` name no file and no folder; joined with
+                // the citing doc's folder they would reach every document of it, or of its parent.
+                if (!pointer || NAMELESS.test(pointer) || pointer.startsWith('/') || URI_SCHEME.test(pointer)) {
                     continue;
                 }
                 for (const origin of [path.posix.dirname(from), '.']) {
