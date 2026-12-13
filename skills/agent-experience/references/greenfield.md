@@ -25,4 +25,4 @@ Fabrication is cheapest here: with no repository to contradict you, an invented 
 5. The residue that `setup.md` lists for Phase 5, with the decided stack and the major version of each tool as installed in the root file's snapshot.
 6. The install after the last manifest edit (`setup.md`, Phase 5), then the whole verification command, in the delivered state.
 
-Where answers go: stack, versions and topology into the root file's snapshot; boundaries into the import rules; quality bars into thresholds and the definition of done; review and constraints into the root file's conventions and boundaries. A product brief, an ADR or an architecture document is proposed like any other document (`documents.md`) and seeded by nothing.
+Where answers go: stack, versions and topology into the root file's snapshot; boundaries into the import rules; quality bars into thresholds and the definition of done; review and constraints into the root file's conventions and boundaries. A product brief, an ADR or an architecture document is proposed like any other document (`documents.md`) and seeded by nothing; one the user asked for outright has its yes (`SKILL.md`, Steer).

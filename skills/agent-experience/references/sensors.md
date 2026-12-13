@@ -39,7 +39,7 @@ Judge a check by its output, never by its exit code alone.
 
 1. **Prove that it can fire.** A deliberate violation is the cheapest proof. Prove it for every category the docs say the check covers: a check advertised for `README.md` is proven by a failure in `README.md`. A check that reports success while checking nothing is a false green.
 2. **Undo each probe by an explicit edit** and confirm the line is gone. `git checkout` does nothing for a file created in this session, and the breakage would ship.
-3. **Sweep.** Search the whole tree, not the root listing, for caches and build output your runs created, and remove them. Where no `.gitignore` covers them, that is a finding.
+3. **Sweep.** Search the whole tree, not the root listing, for caches and build output your runs created, and remove them. Where no `.gitignore` covers them, that is a finding. Remove also what a launched application wrote outside the tree (its per-user data folder), after confirming that your runs created it: a later run would inherit it.
 
 ## The doc check
 
