@@ -42,6 +42,8 @@ jobs:
       - run: >
           npm install --prefix "$RUNNER_TEMP/installed" --omit=dev --engine-strict --no-audit --no-fund
           "$RUNNER_TEMP"/check-agent-docs-*.tgz
+      # AGENTS.md documents pytest commands, and under --strict the doc check fails on a tool that is not on PATH.
+      - run: pipx install pytest
       # The call the README gives a repository that installs the package. It must find the installed copy
       # and hand it the options: --strict fails the run if npx takes --exclude for an option of npm.
       - run: npx --no-install check-agent-docs --strict --budget-always-loaded 13000 --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
