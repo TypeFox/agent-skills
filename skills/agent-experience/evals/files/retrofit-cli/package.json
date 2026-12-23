@@ -5,6 +5,9 @@
   "bin": {
     "tablr": "src/cli.js"
   },
+  "files": [
+    "src/"
+  ],
   "scripts": {
     "test": "node --test",
     "lint": "node scripts/lint.mjs"

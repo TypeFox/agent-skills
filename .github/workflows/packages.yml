@@ -1,0 +1,62 @@
+name: Packages
+
+on:
+  # The skill names the package at a version, and a package test compares the two.
+  # The job also checks this repository's agent docs, so a change to them runs it too.
+  push:
+    branches: [main]
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', 'AGENTS.md', 'CLAUDE.md', '.github/workflows/packages.yml']
+  pull_request:
+    paths: ['packages/**', 'skills/agent-experience/**/*.md', 'AGENTS.md', 'CLAUDE.md', '.github/workflows/packages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-agent-docs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/check-agent-docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/check-agent-docs/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # The tests run the TypeScript sources directly.
+      - run: npm test
+      - run: npm run build
+      # Prints what the tarball holds; test/package.test.ts pins the manifest behind it.
+      - run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      # The published form has to run on the oldest Node the package declares. The tarball is installed as
+      # a user gets it, with its runtime dependencies only, and --engine-strict fails the install when one
+      # of them needs a newer Node. It then checks this repository.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: >
+          npm install --prefix "$RUNNER_TEMP/installed" --omit=dev --engine-strict --no-audit --no-fund
+          "$RUNNER_TEMP"/check-agent-docs-*.tgz
+      # AGENTS.md documents pytest commands, and under --strict the doc check fails on a tool that is not on PATH.
+      - run: pipx install pytest
+      # The call the README gives a repository that installs the package. It must find the installed copy
+      # and hand it the options: --strict fails the run if npx takes --exclude for an option of npm.
+      - run: npx --no-install check-agent-docs --strict --budget-always-loaded 13000 --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+        working-directory: ${{ runner.temp }}/installed
+      # The eval fixtures are broken on purpose, so findings are expected there. A crash is not; it writes to stderr.
+      - run: |
+          for dir in ../../skills/*/evals/files/*/; do
+            "$RUNNER_TEMP/installed/node_modules/.bin/check-agent-docs" "$dir" > /dev/null 2> "$RUNNER_TEMP/crash.log" || true
+            if [ -s "$RUNNER_TEMP/crash.log" ]; then echo "crashed on $dir"; cat "$RUNNER_TEMP/crash.log"; exit 1; fi
+          done
+      # The same call with the npm of the newest Node: how npx reads flags has changed between its versions.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --no-install check-agent-docs --strict --budget-always-loaded 13000 --exclude 'skills/*/evals/*' "$GITHUB_WORKSPACE"
+        working-directory: ${{ runner.temp }}/installed

@@ -1,0 +1,22 @@
+site_name: treehash
+site_description: Reproducible content hashes for directory trees
+repo_url: https://github.com/example/treehash
+theme:
+  name: material
+  palette:
+    primary: teal
+extra_css:
+  - assets/extra.css
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Usage: usage.md
+  - Configuration: configuration.md
+  - Reference:
+      - How the hash is computed: reference/algorithm.md
+      - Exit codes: reference/exit-codes.md
+  - FAQ: faq.md
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true

@@ -1,0 +1,210 @@
+diff --git a/packages/sprotty/src/features/highlight/di.config.ts b/packages/sprotty/src/features/highlight/di.config.ts
+new file mode 100644
+index 0000000..9e558f1
+--- /dev/null
++++ b/packages/sprotty/src/features/highlight/di.config.ts
+@@ -0,0 +1,28 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { ContainerModule } from 'inversify';
++import { configureCommand } from '../../base/commands/command-registration.js';
++import { TYPES } from '../../base/types.js';
++import { HighlightElementsCommand, HighlightPostprocessor } from './highlight.js';
++
++const highlightModule = new ContainerModule(({ bind, isBound }) => {
++    configureCommand({ bind, isBound }, HighlightElementsCommand);
++    bind(HighlightPostprocessor).toSelf().inSingletonScope();
++    bind(TYPES.IVNodePostprocessor).toService(HighlightPostprocessor);
++});
++
++export default highlightModule;
+diff --git a/packages/sprotty/src/features/highlight/highlight.ts b/packages/sprotty/src/features/highlight/highlight.ts
+new file mode 100644
+index 0000000..35f2724
+--- /dev/null
++++ b/packages/sprotty/src/features/highlight/highlight.ts
+@@ -0,0 +1,102 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { inject, injectable } from 'inversify';
++import { VNode } from 'snabbdom';
++import { Action } from 'sprotty-protocol';
++import { Command, CommandExecutionContext } from '../../base/commands/command.js';
++import { SModelElementImpl, SModelRootImpl } from '../../base/model/smodel.js';
++import { TYPES } from '../../base/types.js';
++import { IVNodePostprocessor } from '../../base/views/vnode-postprocessor.js';
++import { setClass } from '../../base/views/vnode-utils.js';
++import { isHighlightable } from './model.js';
++
++/**
++ * Highlights exactly the given elements and clears the highlight of all others; an empty list
++ * clears every highlight. Elements without the `highlightFeature` are ignored. Client-side only.
++ */
++export interface HighlightElementsAction extends Action {
++    kind: typeof HighlightElementsAction.KIND
++    elementIds: string[]
++}
++export namespace HighlightElementsAction {
++    export const KIND = 'highlightElements';
++
++    export function create(elementIds: string[]): HighlightElementsAction {
++        return { kind: KIND, elementIds };
++    }
++}
++
++@injectable()
++export class HighlightElementsCommand extends Command {
++    static readonly KIND = HighlightElementsAction.KIND;
++
++    protected previous = new Map<string, boolean>();
++
++    constructor(@inject(TYPES.Action) protected readonly action: HighlightElementsAction) {
++        super();
++    }
++
++    execute(context: CommandExecutionContext): SModelRootImpl {
++        const ids = new Set(this.action.elementIds);
++        for (const element of context.root.index.all()) {
++            if (isHighlightable(element)) {
++                this.previous.set(element.id, !!element.highlighted);
++                element.highlighted = ids.has(element.id);
++            }
++        }
++        return context.root;
++    }
++
++    undo(context: CommandExecutionContext): SModelRootImpl {
++        for (const [id, highlighted] of this.previous) {
++            const element = context.root.index.getById(id);
++            if (element && isHighlightable(element)) {
++                element.highlighted = highlighted;
++            }
++        }
++        return context.root;
++    }
++
++    redo(context: CommandExecutionContext): SModelRootImpl {
++        const ids = new Set(this.action.elementIds);
++        for (const id of this.previous.keys()) {
++            const element = context.root.index.getById(id);
++            if (element && isHighlightable(element)) {
++                element.highlighted = ids.has(id);
++            }
++        }
++        return context.root;
++    }
++}
++
++/**
++ * Adds the CSS class `highlighted` to the rendered root node of every highlighted element,
++ * whichever view renders it.
++ */
++@injectable()
++export class HighlightPostprocessor implements IVNodePostprocessor {
++
++    decorate(vnode: VNode, element: SModelElementImpl): VNode {
++        if (isHighlightable(element) && element.highlighted) {
++            setClass(vnode, 'highlighted', true);
++        }
++        return vnode;
++    }
++
++    postUpdate(): void {
++    }
++}
+diff --git a/packages/sprotty/src/features/highlight/model.ts b/packages/sprotty/src/features/highlight/model.ts
+new file mode 100644
+index 0000000..54d24d9
+--- /dev/null
++++ b/packages/sprotty/src/features/highlight/model.ts
+@@ -0,0 +1,31 @@
++/********************************************************************************
++ * Copyright (c) 2026 TypeFox and others.
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License v. 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * This Source Code may also be made available under the following Secondary
++ * Licenses when the conditions for such availability set forth in the Eclipse
++ * Public License v. 2.0 are satisfied: GNU General Public License, version 2
++ * with the GNU Classpath Exception which is available at
++ * https://www.gnu.org/software/classpath/license.html.
++ *
++ * SPDX-License-Identifier: EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0
++ ********************************************************************************/
++
++import { SModelElementImpl } from '../../base/model/smodel.js';
++
++export const highlightFeature = Symbol('highlightFeature');
++
++/**
++ * An element that can be highlighted. The flag is view state of the client: it is not part of
++ * the model schema and is never sent to a server.
++ */
++export interface Highlightable {
++    highlighted: boolean
++}
++
++export function isHighlightable<T extends SModelElementImpl>(element: T): element is T & Highlightable {
++    return element.hasFeature(highlightFeature);
++}
+diff --git a/packages/sprotty/src/index.ts b/packages/sprotty/src/index.ts
+index 3ea67ec..64146e5 100644
+--- a/packages/sprotty/src/index.ts
++++ b/packages/sprotty/src/index.ts
+@@ -118,6 +118,9 @@ export * from './features/edge-intersection/sweepline.js';
+ export * from './features/edge-junction/junction-finder.js';
+ export * from './features/edge-junction/junction-postprocessor.js';
+ 
++export * from './features/highlight/highlight.js';
++export * from './features/highlight/model.js';
++
+ export * from './features/move/model.js';
+ export * from './features/move/move.js';
+ export * from './features/move/snap.js';
+@@ -170,6 +173,7 @@ import edgeLayoutModule from './features/edge-layout/di.config.js';
+ import expandModule from './features/expand/di.config.js';
+ import exportModule from './features/export/di.config.js';
+ import fadeModule from './features/fade/di.config.js';
++import highlightModule from './features/highlight/di.config.js';
+ import hoverModule from './features/hover/di.config.js';
+ import moveModule from './features/move/di.config.js';
+ import openModule from './features/open/di.config.js';
+@@ -182,7 +186,7 @@ import zorderModule from './features/zorder/di.config.js';
+ 
+ export {
+     boundsModule, buttonModule, commandPaletteModule, contextMenuModule, decorationModule,
+-    edgeIntersectionModule, edgeJunctionModule, edgeLayoutModule, expandModule, exportModule, fadeModule, hoverModule, moveModule,
++    edgeIntersectionModule, edgeJunctionModule, edgeLayoutModule, expandModule, exportModule, fadeModule, highlightModule, hoverModule, moveModule,
+     openModule, routingModule, selectModule, undoRedoModule, updateModule, viewportModule, zorderModule
+ };
+ 

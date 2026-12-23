@@ -1,6 +1,5 @@
 {
   "name": "typefox-agent-skills",
-  "version": "1.0.0",
   "description": "General-purpose agent skills from TypeFox. They capture engineering practices, development workflows, and writing guidance that apply across codebases.",
   "author": {
     "name": "TypeFox",
