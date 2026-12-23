@@ -99,7 +99,7 @@ Read `references/improve.md` and `references/writing.md`, and `references/docume
 3. Check the existing sensors: one that is ignored, noisy or green while checking nothing is repaired and proven to fire (`references/sensors.md`). Coverage beyond the rules the docs state is offered, not built.
 4. Scope the pass: the always-loaded files, and documents changed or flagged since the last pass. With no earlier pass, everything.
 5. Give each item one outcome: keep, update, consolidate, replace, delete, or move up the ladder. A cut quotes its evidence.
-6. Report the findings before the first edit, mechanical fixes apart from judgment calls.
+6. Report the findings before the first edit (unattended, in the hand-over), mechanical fixes apart from judgment calls.
 7. Edit item by item. Lines you have no reason to touch stay byte-identical; never rewrite a file whole.
 8. Install what `references/setup.md` lists for Phase 5, where it is absent; leave a rule the user has set.
 9. Read Phase 6 in `references/setup.md` and close by it: the final verification run, the drafted hand-over, the claim check. "Nothing to do" is a correct result.

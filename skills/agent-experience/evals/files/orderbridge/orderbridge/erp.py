@@ -15,6 +15,7 @@ def create_order(order):
 
 
 def cancel_order(shop_order_id):
+    """Cancel the sales order that was created for the given shop order."""
     url, token = _base()
     return http.post(url, f"/sales-orders/{shop_order_id}/cancel", token, {})
 

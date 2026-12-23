@@ -36,6 +36,8 @@ def readings_between(conn, meter_id, start_ts, end_ts):
         "SELECT ts, kwh FROM readings WHERE meter_id = ? AND ts >= ? AND ts < ? ORDER BY ts",
         (meter_id, start_ts, end_ts),
     )
+    # Read everything here: an open cursor locks out a running import
+    # (docs/exec-plans/completed/2026-09-batch-inserts.md).
     return cur.fetchall()
 
 

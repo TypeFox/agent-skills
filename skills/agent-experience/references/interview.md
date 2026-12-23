@@ -17,7 +17,7 @@ Ask for facts and for the decisions that are the user's: intent, scope, architec
 The interview opens with it, as one batch:
 
 - **The doc rules** as the template words them. The user may set another rule for this repository; that one is then written, and later passes leave it alone.
-- **The budgets**: the measured sizes with the values you propose (`sensors.md`, The doc check).
+- **The doc check's limits**: the measured sizes with the budgets you propose, whether warnings fail the run, and Node where it is a new prerequisite (`sensors.md`, The doc check).
 - **Each document beyond the root file** that the audit gives evidence for, with that evidence, its expected size, the other forms that could carry the content and your recommendation (`documents.md`, Proposing a document). No evidence, no proposal; "none" is a normal result.
 - **The plan store**, where work here spans sessions.
 - **The history-scan offer** (below), where the probe found something to offer.
